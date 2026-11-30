@@ -4,6 +4,8 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+## [0.1.32] - 2026-11-30
+
 ### Fixed
 
 - pi-cell-actions: long one-line code blocks that wrap in the transcript get their code copy and run menu again.
