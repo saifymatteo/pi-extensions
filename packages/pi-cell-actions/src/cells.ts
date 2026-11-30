@@ -99,6 +99,24 @@ function isFenceBorder(text: string, lang: string): boolean {
 }
 
 /**
+ * First row at or after `from` where `needle` starts, and the row where it ends, matching
+ * across row breaks with whitespace removed: renderers wrap long code lines at any column.
+ */
+function findAcrossRows(rows: string[], needle: string, from: number): { start: number; end: number } | undefined {
+	const target = needle.replace(/\s/g, "");
+	if (!target) return undefined;
+	let joined = "";
+	const rowAt: number[] = [];
+	for (let i = from; i < rows.length; i++) {
+		const text = rows[i].replace(/\s/g, "");
+		joined += text;
+		for (let k = 0; k < text.length; k++) rowAt.push(i);
+	}
+	const at = joined.indexOf(target);
+	return at === -1 ? undefined : { start: rowAt[at], end: rowAt[at + target.length - 1] };
+}
+
+/**
  * Map source blocks to the rows a renderer drew them on, by content: renderers
  * differ (stock fences, shaded blocks, pi-codeblock-borders rules and gutters),
  * but every one draws each code line's text and tables with box corners.
@@ -126,10 +144,16 @@ export function locateBlocks(rows: string[], blocks: SourceBlock[]): LocatedBloc
 			const lastIndex = codeLines.findLastIndex((line) => line.trim() !== "");
 			const head = codeLines[firstIndex].trim().slice(0, 40);
 			const tail = codeLines[lastIndex].trim().slice(-30);
-			const start = rows.findIndex((row, i) => i >= cursor && row.includes(head));
-			if (start === -1) continue;
-			const end = rows.findIndex((row, i) => i >= start + (lastIndex - firstIndex) && row.includes(tail));
-			if (end === -1) continue;
+			let start = rows.findIndex((row, i) => i >= cursor && row.includes(head));
+			let end = start === -1 ? -1 : rows.findIndex((row, i) => i >= start + (lastIndex - firstIndex) && row.includes(tail));
+			if (end === -1) {
+				// A wrap split the head or tail across rows; match without whitespace instead.
+				const first = findAcrossRows(rows, head, cursor);
+				const last = first && findAcrossRows(rows, tail, first.start);
+				if (!first || !last) continue;
+				start = first.start;
+				end = Math.max(last.end, first.end);
+			}
 			const top = start > 0 && isFenceBorder(rows[start - 1], block.lang) ? start - 1 : start;
 			const bottom = end + 1 < rows.length && isFenceBorder(rows[end + 1], block.lang) ? end + 1 : end;
 			located.push({ ...block, top, bottom });

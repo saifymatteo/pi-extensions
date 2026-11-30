@@ -75,6 +75,14 @@ test('locates blocks in stock, bordered and gutter renderings', () => {
   assert.deepEqual(plain(cells.locateBlocks(stock, cells.parseBlocks(reply)).slice(0, 2).map(b => [b.kind, b.top, b.bottom])), [['text', 0, 1], ['code', 2, 4]]);
 });
 
+test('locates a code block whose first or last line wraps mid-token', () => {
+  const md = 'Run this:\n```sh\nip neigh show 192.168.100.228; ssh -J oracle matteo@10.99.0.3 \'ifconfig en1 | grep -E "ether|status"\'\n```\nAfter.';
+  // Wrapped at a column that splits both the 40-char head and the 30-char tail.
+  const rows = [' Run this:', '', ' ```sh', '   ip neigh show 192.168.100.228; ssh -J o', ' racle matteo@10.99.0.3 \'ifconfig en1 | grep -E "ether|st', ' atus"\'', ' ```', '', ' After.'];
+  assert.deepEqual(plain(cells.locateBlocks(rows, cells.parseBlocks(md)).map(b => [b.kind, b.top, b.bottom])),
+    [['text', 0, 1], ['code', 2, 6], ['text', 8, 8]]);
+});
+
 test('only shell languages are runnable', () => {
   assert.equal(cells.RUNNABLE.bash, 'bash');
   assert.equal(cells.RUNNABLE.python, undefined);

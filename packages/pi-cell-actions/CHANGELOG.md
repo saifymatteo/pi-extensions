@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- A code block whose first or last line wraps in the transcript gets its copy and run menu again; long one-line commands at some terminal widths fell back to the surrounding paragraph's text copy.
+
 ## [0.1.2] - 2026-11-27
 
 ### Changed
