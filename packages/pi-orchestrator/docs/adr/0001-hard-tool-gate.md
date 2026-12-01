@@ -5,4 +5,5 @@
 ## Considered options
 
 - Prompt policy only (rejected: not actually forced)
+- Gate-only, keeping every tool declared (rejected: weaker models try visible tools and burn turns on blocks; removal makes the mistake impossible, the gate stays the backstop. It would not stabilize the prompt cache either: the toggle still changes the system prompt via the policy append, so the conversation prefix resets regardless)
 - Maximum force: also intercept turn-end and re-prompt when no delegation happened on work-looking prompts (rejected: fights the model on trivial asks, burns tokens)
