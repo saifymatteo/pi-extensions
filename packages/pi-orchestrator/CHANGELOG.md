@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-02
+
 ### Added
 
 - Report verdict: every Worker opens its final report with `done`, `question` or `blocked`. The word appears in the delivered Result header, the fleet widget and the Atelier panel, and the orchestrator's guidelines say how to act on each.

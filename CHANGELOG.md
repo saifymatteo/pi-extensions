@@ -4,6 +4,8 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+## [0.1.33] - 2026-12-02
+
 ### Added
 
 - pi-flow (new): `/flow grill|spec|tickets|implement|review|bug` opens each workflow phase in a new session on its configured model and thinking level and sends the phase's skill prompt; task, spec and ticket URLs carry over, `/flow spec` and `/flow tickets` record the issues the agent created, and a missing or unknown model stops the phase.

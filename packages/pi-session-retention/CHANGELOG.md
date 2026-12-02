@@ -4,6 +4,8 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-02
+
 ### Fixed
 
 - Switching or forking a session waits up to 2 s for another Pi process to finish registering instead of cancelling at once. Parallel orchestrator Workers start together and were cancelling each other's link to the parent session.
