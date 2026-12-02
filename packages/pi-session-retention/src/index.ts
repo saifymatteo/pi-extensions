@@ -6,7 +6,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { TrashSearchCache } from "./search-cache.ts";
 import { RETENTION_MS, RetentionStore, pathKey, type Guard } from "./core.ts";
-import { maintenanceGuard, withLock } from "./safety.ts";
+import { maintenanceGuard, withLock, RetentionBusyError } from "./safety.ts";
 import { SessionRegistry } from "./sessions.ts";
 import type { TrashChoice } from "./dialog.ts";
 import { DIALOG_OVERLAY } from "./lib/dialog.ts";
@@ -15,6 +15,7 @@ const DAY = 24 * 60 * 60 * 1000;
 type State = { approved: boolean; paused: boolean; lastRun: number };
 const freshState = (): State => ({ approved: false, paused: false, lastRun: 0 });
 const cleanText = (text: string) => text.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").replace(/\s+/g, " ").trim();
+const SWITCH_WAIT_MS = 2_000;
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 export function storePaths(ctx: Pick<ExtensionContext, "sessionManager">, env = process.env) {
@@ -55,6 +56,8 @@ async function saveState(trash: string, state: State) {
 
 export default function sessionRetention(pi: ExtensionAPI, options: {
 	guard?: () => Promise<void>; now?: () => number; sessions?: SessionRegistry;
+	/** How long a switch/fork waits out a peer's registration before cancelling. */
+	switchWaitMs?: number;
 	dialog?: typeof import("./dialog.ts").SessionTrashDialog;
 } = {}) {
 	const now = options.now ?? Date.now;
@@ -128,7 +131,13 @@ export default function sessionRetention(pi: ExtensionAPI, options: {
 			// until the replacement runtime registers itself in session_start.
 			const target = "targetSessionFile" in event ? event.targetSessionFile : undefined;
 			if (target) pendingPaths.add(target);
-			await sessions.register([...currentPaths(ctx), ...pendingPaths]);
+			// Peers hold the gate for milliseconds while registering; parallel
+			// orchestrator Workers start together and used to cancel each other's
+			// new_session. Wait that out, but not a peer's maintenance (seconds,
+			// possibly behind an approval dialog).
+			const wait = AbortSignal.timeout(options.switchWaitMs ?? SWITCH_WAIT_MS);
+			try { await sessions.register([...currentPaths(ctx), ...pendingPaths], AbortSignal.any([lifecycle.signal, wait])); }
+			catch (error) { throw wait.aborted ? new RetentionBusyError("Session maintenance or registration is already running.") : error; }
 		} catch (error) {
 			ctx.ui.notify(`${message(error)} Session change cancelled; retry after maintenance finishes.`, "warning");
 			return { cancel: true };

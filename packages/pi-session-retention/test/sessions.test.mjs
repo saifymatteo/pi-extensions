@@ -38,7 +38,7 @@ function host(f, active) {
   extension.default({
     on: (name, handler) => { hooks[name] = handler; },
     registerCommand: (name, command) => { commands[name] = command; },
-  }, { sessions: f.registry, now: () => f.now });
+  }, { sessions: f.registry, now: () => f.now, switchWaitMs: 500 });
   const ctx = {
     mode: 'tui', isIdle: () => true, waitForIdle: async () => {},
     sessionManager: { getSessionDir: () => f.root, getCwd: () => f.dir, getSessionFile: () => active },
@@ -390,4 +390,21 @@ test('purge and restore guards refuse a session opened from Trash', async t => {
   await assert.rejects(access(old), { code: 'ENOENT' });
   const record = JSON.parse(await readFile(join(f.directory, `${f.peer.pid}.json`), 'utf8'));
   assert.equal(record.started, f.peer.started);
+});
+
+test('a switch waits out a peer briefly holding the registry gate instead of cancelling', async t => {
+  const f = await fixture(t);
+  const own = await f.session('own'), target = await f.session('target');
+  await f.other.register([]);
+  const h = host(f, own);
+  // A sibling Worker registering at the same moment: the gate is busy for ~150 ms.
+  let release, entered;
+  const holding = new Promise(resolve => { entered = resolve; });
+  const held = safety.withLock(f.directory, () => new Promise(resolve => { release = resolve; entered(); }), '.registry.lock');
+  await holding;
+  setTimeout(() => release(), 150);
+  assert.equal(await h.hooks.session_before_switch({ targetSessionFile: target }, h.ctx), undefined, 'switch proceeds');
+  await held;
+  const paths = await f.registry.maintain(paths => paths());
+  assert.ok(paths.includes(target), 'target registered after the wait');
 });

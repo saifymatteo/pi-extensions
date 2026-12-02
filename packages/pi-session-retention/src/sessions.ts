@@ -50,8 +50,9 @@ export class SessionRegistry {
 			signal?.throwIfAborted();
 			try { return await withLock(this.directory, publish, ".registry.lock"); }
 			catch (error) {
-				// Startup retries contention in the background; session changes and explicit
-				// maintenance fail immediately instead of waiting behind an approval dialog.
+				// Callers with a signal retry contention: startup until shutdown, session
+				// changes for a short bound. Explicit maintenance fails immediately instead
+				// of waiting behind an approval dialog.
 				if (!signal || !(error instanceof RetentionBusyError)) throw error;
 				await delay(100, undefined, { signal });
 			}
