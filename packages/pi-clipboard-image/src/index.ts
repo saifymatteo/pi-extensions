@@ -476,11 +476,8 @@ export default function (pi: ExtensionAPI) {
 	// Attach queued images on submit. Markers are the source of truth: delete
 	// `[Image #N]` and that image is not sent. Resize here with core's limits so each
 	// coordinate note is labelled `[Image #N: ...]`; core then appends no unlabelled note.
-	pi.on("input", async (event, eventCtx) => {
-		if (event.source === "extension" || pending.length === 0) {
-			return { action: "continue" as const };
-		}
-
+	// Images whose `[Image #N]` marker is in `text`; the queue is cleared and unreferenced files removed.
+	const takeAttachments = async (text: string, model: ExtensionContext["model"] | undefined) => {
 		const images: Array<{ type: "image"; data: string; mimeType: string }> = [];
 		const pathLines: string[] = [];
 		const noteLines: string[] = [];
@@ -488,11 +485,11 @@ export default function (pi: ExtensionAPI) {
 		pending = [];
 		nextIndex = 1;
 		// Typed explicitly: under strict: false, pi-schema's Static<> collapses inputLimits to unknown.
-		const limits = (eventCtx ?? ctx)?.model?.inputLimits as { images?: { resize?: Parameters<typeof resizeImage>[2] } } | undefined;
+		const limits = model?.inputLimits as { images?: { resize?: Parameters<typeof resizeImage>[2] } } | undefined;
 		const resizeOptions = limits?.images?.resize;
 		for (const item of items) {
 			const label = item.marker.trim();
-			if (event.text.includes(label)) {
+			if (text.includes(label)) {
 				const resized = await resizeImage(Buffer.from(item.base64, "base64"), item.mimeType, resizeOptions).catch(() => null);
 				// On failure, send the original and let core report or resize it.
 				images.push({ type: "image" as const, data: resized?.data ?? item.base64, mimeType: resized?.mimeType ?? item.mimeType });
@@ -505,10 +502,34 @@ export default function (pi: ExtensionAPI) {
 			}
 		}
 
+		const details = [...pathLines, ...(noteLines.length ? ["", ...noteLines] : [])].join("\n");
+		return { images, details };
+	};
+
+	// Slash commands run before `input` handlers, so a command that sends the prompt itself
+	// (pi-flow) claims the queued images here. `accept` is called synchronously when this
+	// extension is loaded; the claimed files are handed over and survive session_shutdown.
+	const handleClaim = (payload: unknown): void => {
+		const request = payload as { version?: unknown; text?: unknown; accept?: unknown } | undefined;
+		if (!ctx || request?.version !== 1 || typeof request.text !== "string" || typeof request.accept !== "function") return;
+		const text = request.text;
+		(request.accept as (result: Promise<Awaited<ReturnType<typeof takeAttachments>>>) => void)(
+			takeAttachments(text, ctx?.model).then((result) => {
+				for (const line of result.details.split("\n")) tempFiles.delete(line.replace(/^Image #\d+: /, ""));
+				return result;
+			}),
+		);
+	};
+	let unsubscribeClaim: (() => void) | undefined = pi.events.on("pi-clipboard-image:claim", handleClaim);
+
+	pi.on("input", async (event, eventCtx) => {
+		if (event.source === "extension" || pending.length === 0) {
+			return { action: "continue" as const };
+		}
+		const { images, details } = await takeAttachments(event.text, (eventCtx ?? ctx)?.model);
 		if (images.length === 0) {
 			return { action: "continue" as const };
 		}
-		const details = [...pathLines, ...(noteLines.length ? ["", ...noteLines] : [])].join("\n");
 		// Idle: keep the user's text clean and send paths/notes as a custom message right after it
 		// (nextTurn joins this run). While streaming a nextTurn message would wait for a later
 		// prompt, so steer/follow-up keeps them inline.
@@ -523,6 +544,7 @@ export default function (pi: ExtensionAPI) {
 		if (!unsubscribeClipboard) {
 			unsubscribeClipboard = pi.events.on("pi-agent-ask:clipboard-request", handleClipboardRequest);
 		}
+		unsubscribeClaim ??= pi.events.on("pi-clipboard-image:claim", handleClaim);
 		cleanTempFiles();
 		ctx = sessionCtx;
 		pending = [];
@@ -533,6 +555,8 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_shutdown", () => {
 		unsubscribeClipboard?.();
 		unsubscribeClipboard = undefined;
+		unsubscribeClaim?.();
+		unsubscribeClaim = undefined;
 		for (const finish of clipboardReads) {
 			finish({ status: "error", message: "Clipboard provider session shut down." });
 		}

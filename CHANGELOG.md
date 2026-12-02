@@ -6,6 +6,7 @@ Release notes are recorded from 0.1.3 onward.
 
 ### Added
 
+- pi-clipboard-image: images pasted with Alt+V on a `/flow` command line reach the model.
 - pi-orchestrator: Workers open their report with `done`, `question` or `blocked`, shown in the Result header, fleet widget and Atelier panel; `resume` continues a finished Worker's session with the orchestrator's reply. The `status` and `steer` actions are removed.
 
 ### Fixed

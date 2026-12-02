@@ -4,6 +4,10 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+### Added
+
+- Slash commands that send their own prompt can claim the queued images over the `pi-clipboard-image:claim` event, so an image pasted after `/flow bug` reaches the model. Claimed image files are kept until the OS clears its temp directory.
+
 ## [0.1.7] - 2026-11-27
 
 ### Changed

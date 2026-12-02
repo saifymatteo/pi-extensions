@@ -142,3 +142,32 @@ test('clipboard image path and resize-note labels keep the marker number after a
   assert.equal(sent.length, 1);
   hooks.session_shutdown();
 });
+
+test('a slash command claims clipboard images over the event bus; claimed files outlive the session', async () => {
+  const { existsSync } = await import('node:fs');
+  const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+  const hooks = {}; const shortcuts = {}; const listeners = {};
+  const pi = {
+    on: (name, fn) => { hooks[name] = fn; },
+    sendMessage: () => {},
+    registerShortcut: (key, { handler }) => { shortcuts[key] = handler; },
+    events: { on: (channel, fn) => { listeners[channel] = fn; return () => delete listeners[channel]; }, emit: (channel, data) => listeners[channel]?.(data) },
+  };
+  loadExtension(source('pi-clipboard-image'), {
+    '@earendil-works/pi-coding-agent': { convertToPng: async () => null, resizeImage: async () => null, formatDimensionNote: () => undefined },
+    '@earendil-works/pi-tui': { getNativeClipboard: () => ({ getImage: async () => png }) },
+  }, { process: { ...process, platform: 'darwin', env: {} } }).default(pi);
+  hooks.session_start({}, { hasUI: true, ui: { pasteToEditor: () => {}, notify: () => {} } });
+  await shortcuts['alt+v']();
+  await shortcuts['alt+v']();
+
+  let claimed;
+  pi.events.emit('pi-clipboard-image:claim', { version: 1, text: 'bug: checkout breaks [Image #2]', accept: result => { claimed = result; } });
+  const { images, details } = await claimed;
+  assert.equal(images.length, 1);
+  const path = details.match(/^Image #2: (.*)$/m)[1];
+  hooks.session_shutdown();
+  assert.ok(existsSync(path), 'the claimed file survives the session switch');
+  // The queue is empty: a later prompt gets nothing.
+  assert.equal((await hooks.input({ source: 'interactive', text: '[Image #1]' }, {})).action, 'continue');
+});
