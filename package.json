@@ -48,6 +48,7 @@
 			"./collection/pi-compact-tools.ts",
 			"./collection/pi-decisions.ts",
 			"./collection/pi-draft.ts",
+			"./collection/pi-flow.ts",
 			"./collection/pi-model-go.ts",
 			"./collection/pi-orchestrator.ts",
 			"./collection/pi-prestart-working.ts",

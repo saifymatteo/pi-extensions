@@ -28,6 +28,7 @@
           "pi-compact-tools",
           "pi-decisions",
           "pi-draft",
+          "pi-flow",
           "pi-load-pi-dotenv",
           "pi-model-go",
           "pi-orchestrator",

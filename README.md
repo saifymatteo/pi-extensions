@@ -63,6 +63,7 @@ Each directory under `packages/` is an independently loadable, independently pub
 | [pi-session-nav](packages/pi-session-nav) | Jump between messages in the active context (compaction-aware) | <a href="packages/pi-session-nav"><img src="packages/pi-session-nav/screenshot.png" width="280" alt="pi-session-nav screenshot"></a> |
 | [pi-session-rename](packages/pi-session-rename) | Generate session titles from the first prompt using configured models | <a href="packages/pi-session-rename"><img src="packages/pi-session-rename/screenshot.png" width="280" alt="pi-session-rename screenshot"></a> |
 | [pi-session-retention](packages/pi-session-retention) | Inspect and manage stored sessions; review deletion behavior before use | <a href="packages/pi-session-retention"><img src="packages/pi-session-retention/screenshot.png" width="280" alt="pi-session-retention screenshot"></a> |
+| [pi-flow](packages/pi-flow) | `/flow grill\|spec\|tickets\|implement\|review\|bug`: each workflow phase in a new session on its own model and thinking level, carrying task and spec URLs | <a href="packages/pi-flow"><img src="packages/pi-flow/screenshot.png" width="280" alt="pi-flow screenshot"></a> |
 | [pi-model-go](packages/pi-model-go) | `/model-go`: cost-aware model picker with Go-plan pricing and intelligence scores | <a href="packages/pi-model-go"><img src="packages/pi-model-go/screenshot.png" width="280" alt="pi-model-go screenshot"></a> |
 
 ### Transcript and terminal UI

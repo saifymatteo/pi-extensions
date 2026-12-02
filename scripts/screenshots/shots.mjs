@@ -256,6 +256,26 @@ export const SHOTS = {
     });
     return { panels: [solo(rows(snap, { from: /Copied session ID/, footer: 5 }), { highlight: [/Copied session ID/] })] };
   },
+  'pi-flow': async () => {
+    // Two demo models: /flow implement opens a new session on the build model with high thinking.
+    const models = ({ port }) => ({ providers: { demo: { baseUrl: `http://127.0.0.1:${port}/v1`, api: 'openai-completions', apiKey: 'demo', models: [
+      { id: 'demo-model', name: 'demo-model', input: ['text'], reasoning: true, contextWindow: 200000 },
+      { id: 'build-model', name: 'build-model', input: ['text'], reasoning: true, contextWindow: 200000 },
+    ] } } });
+    const setup = ({ agent, port }) => {
+      writeFileSync(join(agent, 'models.json'), JSON.stringify(models({ port })));
+      mkdirSync(join(agent, 'extensions'), { recursive: true });
+      writeFileSync(join(agent, 'extensions', 'flow.json'), JSON.stringify({ phases: {
+        implement: { model: 'demo/build-model', thinking: 'high', prompt: '{args?}\nImplement the spec.\nSpec: {spec}' },
+      } }));
+    };
+    const turns = [{ text: 'Reading spec #7: add a /health route that returns the git SHA.' }];
+    const snap = await run({ extensions: ['pi-flow'], cols: 92, rows: 18, turns, setup }, async s => {
+      await prompt(s, '/flow implement https://github.com/acme/api/issues/7 start with the route', 'Reading spec #7', 900);
+    });
+    return { panels: [solo(rows(snap, { from: /start with the route/, footer: 4 }), { highlight: [/start with the route/, /build-model/] })],
+      caption: '/flow implement opened a new session on build-model with high thinking: your text as typed, the phase instructions in a flow message.' };
+  },
   'pi-draft': async () => {
     // Seed what a killed session left behind for ~/acme-api, then launch fresh.
     const setup = ({ agent, project }) => {

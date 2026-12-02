@@ -37,6 +37,9 @@
       "directory": "pi-draft"
     },
     {
+      "directory": "pi-flow"
+    },
+    {
       "directory": "pi-load-pi-dotenv"
     },
     {
