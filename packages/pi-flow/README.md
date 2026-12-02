@@ -1,5 +1,9 @@
 # pi-flow
 
+![/flow implement opened a new session on build-model with high thinking](screenshot.png)
+
+*`/flow implement <spec-url> start with the route`: a new session on the implement model with high thinking. Your text is the user message; the phase instructions and spec URL follow in a `flow` message.*
+
 `/flow <phase> [args]` runs one step of a plan → spec → implement → review workflow: it opens a new session, switches the model and thinking level, and sends the phase's prompt. The task and spec URLs carry over between phases, so you paste them once.
 
 ## Running locally
