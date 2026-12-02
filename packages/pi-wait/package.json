@@ -32,6 +32,7 @@
   "publishConfig": {
     "access": "public"
   },
+  "homepage": "https://github.com/saifymatteo/pi-extensions/tree/main/packages/pi-wait#readme",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/saifymatteo/pi-extensions.git",

@@ -63,6 +63,8 @@ for (const { directory } of inventory.extensions) {
   const pkg = json(resolve(packageRoot, 'package.json'));
   assert.equal(pkg.name, `@saifymatteo/${directory}`);
   assert.equal(pkg.private, undefined, `${directory}: packages must stay publishable`);
+  // npm links Homepage to the repo root unless set; point it at the package's own README.
+  assert.equal(pkg.homepage, `https://github.com/saifymatteo/pi-extensions/tree/main/packages/${directory}#readme`, `${directory}: homepage must point at its README`);
   assert.equal(pkg.license, 'AGPL-3.0-only');
   assert.deepEqual(pkg.publishConfig, { access: 'public' });
   assert.deepEqual(pkg.pi.extensions, ['./src/index.ts']);

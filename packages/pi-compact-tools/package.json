@@ -31,6 +31,7 @@
   "publishConfig": {
     "access": "public"
   },
+  "homepage": "https://github.com/saifymatteo/pi-extensions/tree/main/packages/pi-compact-tools#readme",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/saifymatteo/pi-extensions.git",

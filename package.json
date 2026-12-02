@@ -75,6 +75,7 @@
 	"publishConfig": {
 		"access": "public"
 	},
+	"homepage": "https://github.com/saifymatteo/pi-extensions#readme",
 	"repository": {
 		"type": "git",
 		"url": "git+https://github.com/saifymatteo/pi-extensions.git"
