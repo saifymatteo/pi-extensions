@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-02
+
+### Changed
+
+- First release through trusted publishing; no behaviour change.
+
 ## [0.1.0] - 2026-12-02
 
 ### Added
