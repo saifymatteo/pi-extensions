@@ -4,6 +4,12 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-02
+
+### Changed
+
+- The npm page's Homepage link opens this package's README instead of the monorepo root.
+
 ## [0.3.0] - 2026-11-25
 
 ### Added

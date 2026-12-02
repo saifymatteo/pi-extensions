@@ -4,6 +4,12 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+## [0.1.34] - 2026-12-02
+
+### Changed
+
+- Each package's npm Homepage link opens its own README; pi-flow's README shows its screenshot.
+
 ## [0.1.33] - 2026-12-02
 
 ### Added

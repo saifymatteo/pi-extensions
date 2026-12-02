@@ -4,6 +4,12 @@ Release notes are recorded from 0.20.1 onward. Earlier fork and upstream history
 
 ## [Unreleased]
 
+## [0.22.2] - 2026-12-02
+
+### Changed
+
+- The npm page's Homepage link opens this package's README instead of the monorepo root.
+
 ## [0.22.1] - 2026-11-27
 
 ### Changed

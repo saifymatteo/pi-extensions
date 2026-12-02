@@ -4,6 +4,12 @@ Release notes are recorded from 1.21.0 onward. Earlier fork history: [saifymatte
 
 ## [Unreleased]
 
+## [1.25.1] - 2026-12-02
+
+### Changed
+
+- The npm page's Homepage link opens this package's README instead of the monorepo root.
+
 ## [1.25.0] - 2026-11-26
 
 ### Added

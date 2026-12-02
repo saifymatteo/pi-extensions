@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-02
+
+### Changed
+
+- The npm page's Homepage link opens this package's README instead of the monorepo root. The README shows the screenshot.
+
 ## [0.1.1] - 2026-12-02
 
 ### Changed
