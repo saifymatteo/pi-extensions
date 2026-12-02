@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Report verdict: every Worker opens its final report with `done`, `question` or `blocked`. The word appears in the delivered Result header, the fleet widget and the Atelier panel, and the orchestrator's guidelines say how to act on each.
+- `resume: <Subagent session path>` continues a finished Worker's session with the orchestrator's reply as `task`, keeping its context; use it to answer a `question` or unblock a `blocked` Worker.
+
+### Removed
+
+- The `status` and `steer` actions. The async orchestrator is idle while Workers run, so it had no moment to use them; it now answers a finished Worker with `resume` instead.
+
 ## [0.15.1] - 2026-11-27
 
 ### Changed

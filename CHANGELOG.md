@@ -4,6 +4,10 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+### Added
+
+- pi-orchestrator: Workers open their report with `done`, `question` or `blocked`, shown in the Result header, fleet widget and Atelier panel; `resume` continues a finished Worker's session with the orchestrator's reply. The `status` and `steer` actions are removed.
+
 ## [0.1.32] - 2026-11-30
 
 ### Fixed

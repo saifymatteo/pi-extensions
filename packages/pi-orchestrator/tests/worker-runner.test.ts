@@ -202,22 +202,6 @@ test("real child: budget steers once, allows five grace turns, then kills with p
 	h.assertClean();
 });
 
-test("real child: orchestrator steer reaches the live Worker and is refused after settle", { timeout: 8000 }, async (t) => {
-	let steer: ((message: string) => Promise<{ ok: boolean; error?: string }>) | undefined;
-	let first: Promise<{ ok: boolean; error?: string }> | undefined;
-	const h = harness(t, "steerable", {
-		registerSteer: (fn) => { steer = fn; first = fn("stay inside src/"); },
-	});
-	const result = await runSingleAgent(h.options);
-	assert.equal(result.completedNormally, true, JSON.stringify(result));
-	assert.deepEqual(await first, { ok: true });
-	const sent = h.audit().commands.filter((c: { type: string }) => c.type === "steer");
-	assert.equal(sent.length, 1);
-	assert.match(sent[0].message, /orchestrator.*stay inside src\//);
-	assert.equal((await steer!("too late")).ok, false);
-	h.assertClean();
-});
-
 test("real child: idempotent cancellation escalates ignored SIGTERM after 3 seconds", { timeout: 8000, skip: process.platform === "win32" ? "Windows terminates SIGTERM immediately" : false }, async (t) => {
 	let kill: (() => void) | undefined;
 	let cancelledAt = 0;
@@ -229,5 +213,27 @@ test("real child: idempotent cancellation escalates ignored SIGTERM after 3 seco
 	assert.equal(result.stopReason, "aborted");
 	assert.ok(Date.now() - cancelledAt >= 2900);
 	assert.equal(h.audit().termCount, 1);
+	h.assertClean();
+});
+
+test("real child: resume loads the finished session, then sends the reply as the prompt", { timeout: 8000 }, async (t) => {
+	const h = harness(t, "success", { task: "use Redis", resumeSession: "/sessions/worker-1.jsonl", sessionOpts: { persist: false } });
+	const result = await runSingleAgent(h.options);
+	assert.equal(result.completedNormally, true, JSON.stringify(result));
+	assert.equal(result.sessionFile, "/sessions/worker-1.jsonl", "the Result points at the continued session");
+	const a = h.audit();
+	assert.deepEqual(a.commands.map((c: { type: string }) => c.type), ["switch_session", "get_state", "prompt"], "no new_session: resume never forks a fresh transcript");
+	assert.equal(a.commands[0].sessionPath, "/sessions/worker-1.jsonl");
+	assert.match(a.commands[2].message, /^Reply from the orchestrator: use Redis$/);
+	assert.equal(a.args.includes("--no-session"), false, "a resumed run writes back into its session");
+	h.assertClean();
+});
+
+test("real child: a refused resume fails the run and never sends the reply", { timeout: 8000 }, async (t) => {
+	const h = harness(t, "resume-refused", { resumeSession: "/sessions/gone.jsonl" });
+	const result = await runSingleAgent(h.options);
+	assert.equal(result.completedNormally, false);
+	assert.match(result.errorMessage!, /Could not resume \/sessions\/gone\.jsonl: fixture: no such session/);
+	assert.equal(h.audit().commands.some((c: { type: string }) => c.type === "prompt"), false);
 	h.assertClean();
 });

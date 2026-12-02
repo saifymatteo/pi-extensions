@@ -627,7 +627,7 @@ test("buildDelegateParams: empty fleet omits the enum (free-form, no empty-enum 
 
 test("buildDelegateParams: discovery/control actions include explicit Result retry", () => {
 	const params = buildDelegateParams(FLEET);
-	assert.deepEqual((params.properties.action as any).enum, ["list", "sessions", "status", "steer", "cancel", "retry-delivery"]);
+	assert.deepEqual((params.properties.action as any).enum, ["list", "sessions", "cancel", "retry-delivery"]);
 });
 
 test("agentNameParam: description carries the valid names so models without enum support still see them", () => {
@@ -1028,7 +1028,7 @@ test("parallelProgress: finished run reports no running tasks", () => {
 
 type RecordedCall = {
 	agent: string;
-	steered: string[];
+	resume?: string;
 	task: string;
 	maxTurns: number;
 	blockedTools: string[];
@@ -1049,6 +1049,8 @@ type DispatchHarness = {
 	resolveRun(overrides?: Partial<SingleResult>): void;
 	drain(): Promise<void>;
 };
+
+const liveStates = () => fleetTasksSnapshot().map((t) => t.state);
 
 function dispatchHarness(agents: any[] | null = null, depsOverride: Record<string, unknown> = {}, host: { holdDelivery?: boolean; sendMessage?: (msg: any) => void } = {}): DispatchHarness {
 	let captured: any;
@@ -1083,10 +1085,9 @@ function dispatchHarness(agents: any[] | null = null, depsOverride: Record<strin
 	const pending = new Map<number, (result: SingleResult) => void>();
 	let nextRunKey = 1;
 	const runAgent = (call: any) => {
-		const record: RecordedCall = { agent: call.agentName, task: call.task, maxTurns: call.maxTurns, blockedTools: call.blockedTools, killCount: 0, steered: [] };
+		const record: RecordedCall = { agent: call.agentName, task: call.task, maxTurns: call.maxTurns, blockedTools: call.blockedTools, killCount: 0, resume: call.resumeSession };
 		call.registerKill?.(() => record.killCount++);
-		call.onProgress?.({ turns: 2, toolTurns: 2, contextTokens: 0, inputTokens: 0, outputTokens: 0, lastTool: "$ npm test" });
-		call.registerSteer?.(async (message: string) => { record.steered.push(message); return { ok: true }; });
+		call.onProgress?.({ turns: 2, toolTurns: 2, contextTokens: 0, inputTokens: 0, outputTokens: 0 });
 		calls.push(record);
 		const key = nextRunKey++;
 		return new Promise<SingleResult>((resolve) => {
@@ -1433,18 +1434,27 @@ test("async dispatch with an unknown agent is a synchronous validation error (ne
 	assert.equal(h.sendCalls.length, 0);
 });
 
-test("status action lists live runs (id, agent, task, elapsed); empty after settle", async () => {
+test("status and steer actions are gone: the orchestrator waits for pushed Results", async () => {
+	const h = dispatchHarness();
+	for (const action of ["status", "steer"]) assert.match((await h.execute({ action, runId: 1, message: "x" })).content[0].text, /Unknown action/);
+});
+
+test("report verdict: result header and retained-run status show the Worker's first word", async () => {
+	const h = dispatchHarness(null, {}, { holdDelivery: true });
+	await h.execute({ agent: "scout", task: "recon auth" });
+	h.resolveRun({ messages: [{ role: "assistant", content: [{ type: "text", text: "blocked\nNo credentials." }] }] as Message[] });
+	await flushD();
+	assert.match(h.sendCalls[0].msg.content[0].text, /^✓ Run \d+ — scout — completed · blocked/);
+	assert.equal(fleetTasksSnapshot()[0].verdict, "blocked");
+	assert.match(h.widgets.at(-1)!.join("\n"), /delivery pending · blocked/);
+});
+
+test("report verdict: a report without the word keeps the plain header", async () => {
 	const h = dispatchHarness();
 	await h.execute({ agent: "scout", task: "recon auth" });
-	const live = await h.execute({ action: "status" });
-	assert.match(live.content[0].text, /run \d+/);
-	assert.match(live.content[0].text, /scout/);
-	assert.match(live.content[0].text, /recon auth/);
-
 	h.resolveRun();
 	await flushD();
-	const empty = await h.execute({ action: "status" });
-	assert.match(empty.content[0].text, /no live runs/i);
+	assert.match(h.sendCalls[0].msg.content[0].text, /— completed\n/);
 });
 
 test("cancel action: kills one live run; settle delivers cancelled=true", async () => {
@@ -1525,7 +1535,7 @@ test("blocking dispatch shares async slots and returns its outcome without a sec
 	await h.execute({ agent: "scout", task: "async first" });
 	const blocking = h.execute({ agent: "worker", task: "blocking second", async: false });
 	assert.equal(h.calls.length, 1);
-	assert.match((await h.execute({ action: "status" })).content[0].text, /queued/);
+	assert.ok(liveStates().includes("queued"));
 	h.resolveRun(); await flushD();
 	assert.equal(h.calls.length, 2);
 	h.resolveRun();
@@ -1564,11 +1574,11 @@ test("unconfirmed delivery stays visible; manual retry never reruns the Worker",
 	const accepted = await h.execute({ agent: "scout", task: "retain outcome" });
 	const id = accepted.details.accepted[0].runId;
 	h.resolveRun(); await flushD();
-	assert.match((await h.execute({ action: "status" })).content[0].text, /delivery-pending/);
+	assert.deepEqual(liveStates(), ["delivery-pending"]);
 	assert.match(h.widgets.at(-1)![0], /0 running.*delivery pending/);
 	await h.emit("message_end", { message: h.sendCalls[0].msg });
 	await flushD();
-	assert.match((await h.execute({ action: "status" })).content[0].text, /delivery-pending/, "message_end alone is not append confirmation");
+	assert.deepEqual(liveStates(), ["delivery-pending"], "message_end alone is not append confirmation");
 	assert.equal(h.sendCalls.length, 1, "no blind retry after host events");
 	const retry = await h.execute({ action: "retry-delivery", runId: id });
 	assert.equal(retry.isError, undefined);
@@ -1578,7 +1588,7 @@ test("unconfirmed delivery stays visible; manual retry never reruns the Worker",
 	assert.equal(h.sendCalls[0].msg.details.deliveryId, h.sendCalls[1].msg.details.deliveryId);
 	h.transcript.push({ type: "custom_message", ...h.sendCalls[0].msg });
 	await h.emit("agent_settled"); await flushD();
-	assert.match((await h.execute({ action: "status" })).content[0].text, /no live runs/i);
+	assert.deepEqual(liveStates(), []);
 	assert.equal((await h.execute({ action: "retry-delivery", runId: id })).isError, true);
 	assert.equal(h.sendCalls.length, 2, "confirmed outcomes are not resubmitted");
 });
@@ -1587,28 +1597,13 @@ test("sender throw preserves a visible delivery error rather than dropping the R
 	const h = dispatchHarness(null, {}, { sendMessage: () => { throw new Error("host unavailable"); } });
 	const accepted = await h.execute({ agent: "scout", task: "retain failed push" });
 	h.resolveRun(); await flushD();
-	const status = (await h.execute({ action: "status" })).content[0].text;
-	assert.match(status, /delivery-failed/);
-	assert.match(status, /host unavailable/);
+	assert.deepEqual(liveStates(), ["delivery-failed"]);
+	assert.match(h.widgets.at(-1)!.join("\n"), /delivery failed/);
 	await flushD();
 	assert.equal(h.sendCalls.length, 1);
 	assert.equal((await h.execute({ action: "retry-delivery", runId: accepted.details.accepted[0].runId })).isError, undefined);
 	assert.equal(h.calls.length, 1);
 	assert.equal(h.sendCalls.length, 2);
-});
-
-test("steer reaches only a running Worker; status shows its turns and latest tool call", async () => {
-	const h = dispatchHarness(null, { getMaxConcurrency: () => 1 });
-	const running = (await h.execute({ agent: "scout", task: "running" })).details.accepted[0].runId;
-	const queued = (await h.execute({ agent: "worker", task: "queued" })).details.accepted[0].runId;
-	assert.match((await h.execute({ action: "status" })).content[0].text, /2 turns · last: \$ npm test/);
-	assert.match((await h.execute({ action: "steer", runId: queued, message: "x" })).content[0].text, /queued/);
-	assert.equal((await h.execute({ action: "steer", runId: running })).isError, true, "message is required");
-	const ok = await h.execute({ action: "steer", runId: running, message: "stay in src/" });
-	assert.equal(ok.isError, undefined);
-	assert.deepEqual(h.calls[0].steered, ["stay in src/"]);
-	h.resolveRun(); await flushD();
-	assert.equal((await h.execute({ action: "steer", runId: running, message: "late" })).isError, true);
 });
 
 test("cancelled and failed Results state the reason and session path once", async () => {
@@ -1650,7 +1645,7 @@ test("session teardown suppresses queued/running and retained pushes into the re
 	h.resolveRun(); await flushD();
 	assert.equal(h.calls.length, 2, "queued old-session work never launches");
 	assert.equal(h.sendCalls.length, 1, "old running work cannot push after teardown");
-	assert.match((await h.execute({ action: "status" })).content[0].text, /no live runs/i);
+	assert.deepEqual(liveStates(), []);
 });
 
 test("blocking AbortSignal stops the same owner, prevents later chain steps, and suppresses pushes", async () => {
@@ -1735,7 +1730,7 @@ test("shared wait discovery and committed group handoff survive fresh hook conte
 	lease.commit(); lease.commit(); lease.release();
 	await h.drain();
 	assert.equal(h.sendCalls.length, 0);
-	assert.match((await h.execute({ action: "status" })).content[0].text, /no live runs/);
+	assert.deepEqual(liveStates(), []);
 });
 
 test("busy outcomes append to boundary entries despite false pre-draft canContinue and await a receipt", async () => {
@@ -1752,11 +1747,11 @@ test("busy outcomes append to boundary entries despite false pre-draft canContin
 	assert.deepEqual(entries, [prior], "input entries and queued messages are not mutated");
 	assert.equal(boundary.entries[0], prior);
 	assert.equal(boundary.entries.length, 2);
-	assert.match((await h.execute({ action: "status" })).content[0].text, /Runs \(1\)/);
+	assert.equal(liveStates().length, 1);
 	assert.throws(() => h.discover().claim([boundary.entries[1].details.runId], "late"), /submitted/);
 	h.transcript.push(boundary.entries[1]);
 	await h.emit("message_end"); await h.drain();
-	assert.match((await h.execute({ action: "status" })).content[0].text, /no live runs/);
+	assert.deepEqual(liveStates(), []);
 });
 
 test("settled one-shot flush restores replaced drafts but never retries ambiguous native sends", async () => {
@@ -1772,10 +1767,10 @@ test("settled one-shot flush restores replaced drafts but never retries ambiguou
 	assert.equal(h.sendCalls.length, 1);
 	await h.emit("agent_settled"); await h.drain();
 	assert.equal(h.sendCalls.length, 1);
-	assert.match((await h.execute({ action: "status" })).content[0].text, /Runs \(1\)/);
+	assert.equal(liveStates().length, 1);
 	h.transcript.push({ type: "custom_message", ...h.sendCalls[0].msg });
 	await h.emit("turn_end"); await h.drain();
-	assert.match((await h.execute({ action: "status" })).content[0].text, /no live runs/);
+	assert.deepEqual(liveStates(), []);
 });
 
 test("late busy completion after pre-settle flushes once when the host becomes idle", async () => {
@@ -1788,7 +1783,7 @@ test("late busy completion after pre-settle flushes once when the host becomes i
 	h.ctx.isIdle = () => true;
 	await h.drain(); await h.drain();
 	assert.equal(h.sendCalls.length, 1);
-	assert.match((await h.execute({ action: "status" })).content[0].text, /no live runs/);
+	assert.deepEqual(liveStates(), []);
 });
 
 test("shared wait timeout release does not kill workers or shield them from parent Escape", async () => {
@@ -1827,3 +1822,26 @@ for (const event of ["session_start", "session_shutdown"]) {
 		assert.equal(h.sendCalls.length, 0);
 	});
 }
+
+test("resume: only this session's own sub-session, single mode, one live continuation at a time", async () => {
+	const child = path.resolve("/sessions/child.jsonl");
+	const stranger = path.resolve("/sessions/stranger.jsonl");
+	{
+		const h = dispatchHarness();
+		// Proof is a Result on this branch naming the session; the header link is not required.
+		h.transcript.push({ type: "custom_message", details: { results: [{ sessionFile: child }] } });
+		h.transcript.push({ type: "message", message: { role: "toolResult", details: { results: [{ sessionFile: "/sessions/blocking.jsonl" }] } } });
+		assert.match((await h.execute({ agent: "scout", task: "answer", resume: stranger })).content[0].text, /not a sub-session of this session/);
+		assert.match((await h.execute({ tasks: [{ agent: "scout", task: "a" }], resume: child })).content[0].text, /single mode only/);
+		assert.equal(h.calls.length, 0, "rejected resumes launch nothing");
+
+		await h.execute({ agent: "scout", task: "use Redis", resume: child });
+		assert.equal(h.calls[0].resume, child, "the runner receives the session to continue");
+		assert.match((await h.execute({ agent: "scout", task: "again", resume: child })).content[0].text, /already continuing it/);
+		h.resolveRun(); await flushD();
+		await h.execute({ agent: "scout", task: "follow-up", resume: child });
+		assert.equal(h.calls.length, 2, "a settled continuation frees the session");
+		await h.execute({ agent: "scout", task: "blocking one", resume: "/sessions/blocking.jsonl" });
+		assert.equal(h.calls.length, 3, "a blocking tool result's session is ours too");
+	}
+});

@@ -40,7 +40,8 @@ import { Box, Container, Markdown, Spacer, Text, truncateToWidth, visibleWidth }
 import { Type } from "typebox";
 import type { AgentConfig } from "./agents.ts";
 import { toolMatchesAnyMatcher } from "./config.ts";
-import { createRunWatcher, type RunDelivery, type RunHandle, type RunWatcher, type RunWatcherStartInput, type RunningTask, type SteerHandle } from "./run-lifecycle.ts";
+import { VERDICT_INSTRUCTION, getFinalOutput, resultVerdict, verdictSuffix } from "./verdict.ts";
+import { createRunWatcher, type RunDelivery, type RunHandle, type RunWatcher, type RunWatcherStartInput, type RunningTask } from "./run-lifecycle.ts";
 export { createRunWatcher, type RunDelivery, type RunWatcher } from "./run-lifecycle.ts";
 
 const MAX_PARALLEL_TASKS = 8;
@@ -131,7 +132,7 @@ export function renderFleetLines(tasks: RunningTask[], agentNames: string[], orc
 				: task.agent.padEnd(nameWidth);
 		const summary = truncateWithEllipsis(task.task, MAX_TASK_SUMMARY_CHARS);
 		if (task.state && task.state !== "running") {
-			lines.push(`  ${name} · ${task.state.replaceAll("-", " ")} · "${summary}"`);
+			lines.push(`  ${name} · ${task.state.replaceAll("-", " ")}${verdictSuffix(task.verdict)} · "${summary}"`);
 			continue;
 		}
 		lines.push(
@@ -460,17 +461,6 @@ export function isToolTurn(message: Message | undefined, toolResults?: readonly 
 	return message.content.some((part) => part.type === "toolCall");
 }
 
-function getFinalOutput(messages: Message[]): string {
-	for (let i = messages.length - 1; i >= 0; i--) {
-		const msg = messages[i];
-		if (msg.role === "assistant") {
-			for (const part of msg.content) {
-				if (part.type === "text") return part.text;
-			}
-		}
-	}
-	return "";
-}
 
 /**
  * Failure is state-based, never exit-code-based: RPC children are killed
@@ -986,16 +976,16 @@ export interface RunSingleAgentOptions {
 		contextTokens: number;
 		inputTokens: number;
 		outputTokens: number;
-		lastTool?: string;
 	}) => void;
-	/** Called once the task prompt is sent, with a handle that steers the live
-	 *  child over RPC `steer` (orchestrator supervision). */
-	registerSteer?: (steer: SteerHandle) => void;
 	/** Internal launch seam; tests still use real spawn, stdio and cleanup. */
 	invocation?: { command: string; argsPrefix: string[] };
 	/** Sub-session policy (ADR-0011): whether the child keeps a persistent pi
 	 *  session and which parent session file to link it to. */
 	sessionOpts: { persist: boolean; parentSessionFile?: string | undefined };
+	/** Continue this finished sub-session (its `Subagent session:` path) instead
+	 *  of starting a new one: the child loads it via RPC `switch_session` and the
+	 *  task arrives as the orchestrator's reply. Validated by the caller. */
+	resumeSession?: string;
 	/** Called with the child kill handle (SIGTERM + SIGKILL escalation) the
 	 *  moment the process exists — the run watcher's cancel/abort path. */
 	registerKill?: (kill: () => void) => void;
@@ -1024,7 +1014,7 @@ export async function runSingleAgent(opts: RunSingleAgentOptions): Promise<Singl
 		onProgress,
 		sessionOpts,
 		registerKill,
-		registerSteer,
+		resumeSession,
 	} = opts;
 	const agent = agents.find((a) => a.name === agentName);
 
@@ -1047,7 +1037,8 @@ export async function runSingleAgent(opts: RunSingleAgentOptions): Promise<Singl
 	// ADR-0011: persistent sub-sessions are file-per-run — a deterministic id
 	// shared across concurrent same-agent spawns would point two writers at
 	// one JSONL, so the stable cache-shard id is only used for ephemeral runs.
-	const persistSessions = sessionOpts.persist;
+	// A resumed run always writes back into the session it continues.
+	const persistSessions = sessionOpts.persist || !!resumeSession;
 	const sessionDir = sessionOpts.parentSessionFile ? path.dirname(sessionOpts.parentSessionFile) : undefined;
 	const args = buildChildSpawnArgs({
 		model,
@@ -1085,11 +1076,9 @@ export async function runSingleAgent(opts: RunSingleAgentOptions): Promise<Singl
 	};
 
 
-	let lastTool: string | undefined;
 	const emitUpdate = () => {
 		try {
 			onProgress?.({
-				...(lastTool ? { lastTool } : {}),
 				turns: currentResult.usage.turns,
 				toolTurns: currentResult.usage.toolTurns,
 				contextTokens: currentResult.usage.contextTokens,
@@ -1122,11 +1111,14 @@ export async function runSingleAgent(opts: RunSingleAgentOptions): Promise<Singl
 		// System prompt + tool-policy hint (ADR-0007): the child must know
 		// blocked tools fail before it tries them. An empty prompt with no
 		// blocked tools writes nothing (empty-trim guard).
-		const sysPrompt =
-			agent.systemPrompt +
-			(blockedTools.length
-				? `\n\n# Tool policy\nThese tools are blocked by orchestrator policy and will fail if called: ${blockedTools.join(", ")}. Accomplish the task with the remaining tools.`
-				: "");
+		// Every child gets the report-verdict contract, custom agents included.
+		const sysPrompt = [
+			agent.systemPrompt.trim(),
+			VERDICT_INSTRUCTION,
+			blockedTools.length
+				? `# Tool policy\nThese tools are blocked by orchestrator policy and will fail if called: ${blockedTools.join(", ")}. Accomplish the task with the remaining tools.`
+				: "",
+		].filter(Boolean).join("\n\n");
 		if (sysPrompt.trim()) {
 			const tmp = await writePromptToTempFile(agent.name, sysPrompt);
 			tmpPromptDir = tmp.dir;
@@ -1284,7 +1276,6 @@ export async function runSingleAgent(opts: RunSingleAgentOptions): Promise<Singl
 
 					if (msg.role === "assistant") {
 						const call = [...(msg.content ?? [])].reverse().find((part) => part.type === "toolCall");
-						if (call?.type === "toolCall") lastTool = truncateWithEllipsis(formatToolCall(call.name, call.arguments ?? {}, (_c, text) => text), 80);
 						const usage = msg.usage;
 						if (usage) {
 							currentResult.usage.input += usage.input || 0;
@@ -1440,25 +1431,35 @@ export async function runSingleAgent(opts: RunSingleAgentOptions): Promise<Singl
 				}
 			};
 
-			const sessionSetup = persistSessions ? setupSubSession() : Promise.resolve();
-			sessionSetup.finally(() => {
+			// Resume (unlike setup) is not best-effort: answering a Worker in a
+			// fresh, empty session would silently lose the context it asked in.
+			const resumeSubSession = async (): Promise<boolean> => {
+				try {
+					const resp = await rpcWaiters.command({ type: "switch_session", sessionPath: resumeSession }, "sess-resume");
+					if (closed || killing) return false;
+					if (!resp?.success || resp.data?.cancelled !== false) {
+						currentResult.stopReason = "error";
+						currentResult.errorMessage = `Could not resume ${resumeSession}: ${resp?.error || (resp?.data?.cancelled ? "an extension cancelled the switch" : "no response")}`;
+						killChild();
+						return false;
+					}
+					currentResult.sessionFile = resumeSession;
+					const state = await rpcWaiters.command({ type: "get_state" }, "sess-after");
+					if (state?.data?.sessionId) currentResult.sessionId = state.data.sessionId;
+					return true;
+				} catch {
+					return !closed && !killing;
+				}
+			};
+
+			const sessionSetup = resumeSession ? resumeSubSession() : persistSessions ? setupSubSession().then(() => true) : Promise.resolve(true);
+			sessionSetup.then((ready) => {
 				// Kick off the task once the session is linked. Sending via stdin
 				// is why stdin is a pipe; a rejected prompt is failed via the
 				// "init" response above.
-				if (closed || killing || signal?.aborted) return;
-				sendRpc(proc, { id: "init", type: "prompt", message: `Task: ${task}` });
-				let steerCount = 0;
-				try {
-					registerSteer?.(async (message) => {
-						if (closed || killing || settled) return { ok: false, error: "The Worker already finished or is shutting down." };
-						const resp = await rpcWaiters.command(
-							{ type: "steer", message: `Message from the orchestrator that delegated this task: ${message}` },
-							`steer-${++steerCount}`,
-						);
-						if (resp?.success) return { ok: true };
-						return { ok: false, error: resp?.error ? `Worker refused the message: ${resp.error}` : "The Worker did not confirm the message (it may have finished)." };
-					});
-				} catch { /* a broken owner hook only loses steering */ }
+				if (!ready || closed || killing || signal?.aborted) return;
+				const message = resumeSession ? `Reply from the orchestrator: ${task}` : `Task: ${task}`;
+				sendRpc(proc, { id: "init", type: "prompt", message });
 			});
 		});
 
@@ -1525,13 +1526,12 @@ export function buildDelegateParams(fleetNames: string[], asyncDefault: boolean 
 	return Type.Object({
 		action: Type.Optional(
 			Type.String({
-				enum: ["list", "sessions", "status", "steer", "cancel", "retry-delivery"],
+				enum: ["list", "sessions", "cancel", "retry-delivery"],
 				description:
-					"Discovery/control actions: {action: 'list'} returns the current fleet; {action: 'sessions'} lists this session's persistent subagent sub-sessions; {action: 'status'} lists live runs with turns and latest tool call; {action: 'steer', runId, message} redirects a running Worker that runs long, drifts out of scope, or takes the wrong approach (delivered after its current turn; it keeps its context); {action: 'cancel', runId} stops one queued/running run; {action: 'retry-delivery', runId} explicitly resubmits a retained Result (may duplicate a delayed message, never reruns the Worker). Use these instead of polling.",
+					"Discovery/control actions: {action: 'list'} returns the current fleet; {action: 'sessions'} lists this session's persistent subagent sub-sessions; {action: 'cancel', runId} stops one queued/running run; {action: 'retry-delivery', runId} explicitly resubmits a retained Result (may duplicate a delayed message, never reruns the Worker). Use these instead of polling.",
 			}),
 		),
-		runId: Type.Optional(Type.Number({ description: "Run id (required for steer, cancel and retry-delivery)" })),
-		message: Type.Optional(Type.String({ description: "Steering instruction for a running Worker (steer action)" })),
+		runId: Type.Optional(Type.Number({ description: "Run id (required for cancel and retry-delivery)" })),
 		async: Type.Optional(
 			Type.Boolean({
 				description: asyncDefault
@@ -1562,6 +1562,7 @@ export function buildDelegateParams(fleetNames: string[], asyncDefault: boolean 
 			),
 		),
 		cwd: Type.Optional(Type.String({ description: "Working directory (single mode)" })),
+		resume: Type.Optional(Type.String({ description: "Single mode only: a finished subagent's `Subagent session:` path. The agent continues that session with its context intact, and `task` is your reply (the answer to its `question`, or what unblocks it)." })),
 	});
 }
 
@@ -1579,16 +1580,6 @@ function withTouchedFiles(text: string, messages: Message[]): string {
 	return files ? `${text}\n\n${files}` : text;
 }
 
-/** Human/model-facing elapsed formatting for the status action. */
-function formatElapsed(ms: number): string {
-	const s = Math.floor(ms / 1000);
-	if (s < 60) return `${s}s`;
-	const m = Math.floor(s / 60);
-	if (m < 60) return `${m}m${String(s % 60).padStart(2, "0")}s`;
-	const h = Math.floor(m / 60);
-	return `${h}h${String(m % 60).padStart(2, "0")}m`;
-}
-
 /** Status line for one delivered run (async result push, ADR-0014). */
 function deliveryText(delivery: RunDelivery): string {
 	const r = delivery.result;
@@ -1597,7 +1588,7 @@ function deliveryText(delivery: RunDelivery): string {
 		? `✗ Run ${delivery.runId} — ${delivery.agent} — cancelled`
 		: failed
 			? `✗ Run ${delivery.runId} — ${delivery.agent} — failed${r.stopReason ? ` (${r.stopReason})` : ""}`
-			: `✓ Run ${delivery.runId} — ${delivery.agent} — completed`;
+			: `✓ Run ${delivery.runId} — ${delivery.agent} — completed${verdictSuffix(resultVerdict(r))}`;
 	// getResultOutput already carries the session note and, for a cancelled
 	// run, the "Cancelled by orchestrator." reason; add neither twice.
 	const body = delivery.cancelled
@@ -1701,6 +1692,7 @@ export function buildDelegatePromptGuidelines(): string[] {
 		"Delegate task prompts must be self-contained: the subagent cannot see this conversation — include paths, constraints, and the exact expected output.",
 		"Report subagent results to the user in your own words — never paste raw subagent output.",
 		"Delegation is one level deep: subagents cannot delegate further.",
+		"Each subagent report opens with `done`, `question` or `blocked`: check a `done` claim before relying on it, settle a `question` yourself or ask the user, and answer `blocked` by unblocking it, re-planning, or reporting the evidence. To answer a `question` or unblock a `blocked`, pass its session path as `resume` with your reply as `task`, so the same agent continues with its context.",
 		"When a task is ambiguous, clarify with the user before dispatching.",
 	];
 }
@@ -1721,6 +1713,8 @@ export function registerDelegateTool(pi: any, deps: DelegateDeps): void {
 
 	let sessionContext: any;
 	let sessionEpoch = 0;
+	/** Sessions a live resumed run is writing; a second resume would be a second writer. */
+	const resuming = new Set<string>();
 	function resultMessage(delivery: RunDelivery) {
 		return {
 			customType: RUN_RESULT_MESSAGE_TYPE,
@@ -1752,6 +1746,20 @@ export function registerDelegateTool(pi: any, deps: DelegateDeps): void {
 		limits: () => ({ maxConcurrency: deps.getMaxConcurrency?.() ?? 4, maxQueuedRuns: deps.getMaxQueuedRuns?.() ?? 32 }),
 	});
 	activeWatcher = watcher;
+
+	/** Session files named in this parent's own delegate Results (async pushes and
+	 *  blocking tool results). The proof for `resume`: the sub-session header link
+	 *  (ADR-0011) is best-effort and missing on many real Worker sessions. */
+	function ownSubSessions(ctx: any): Set<string> {
+		const files = new Set<string>();
+		try {
+			for (const entry of ctx?.sessionManager?.getBranch?.() ?? []) {
+				const results = (entry?.details ?? entry?.message?.details)?.results;
+				if (Array.isArray(results)) for (const r of results) if (typeof r?.sessionFile === "string") files.add(path.resolve(r.sessionFile));
+			}
+		} catch { /* no branch: nothing is provably ours */ }
+		return files;
+	}
 
 	function confirmReceipts(ctx: any): void {
 		const ids = new Set<string>();
@@ -1896,7 +1904,7 @@ export function registerDelegateTool(pi: any, deps: DelegateDeps): void {
 					? "cancelled"
 					: status === "failed"
 						? `failed${r?.stopReason ? ` (${r.stopReason})` : ""}`
-						: "completed";
+						: `completed${verdictSuffix(r ? resultVerdict(r) : undefined)}`;
 				const header =
 					`${icon} ${theme.fg("toolTitle", theme.bold(`Run ${details.runId ?? "?"} — ${r?.agent ?? "?"}`))}` +
 					theme.fg("dim", ` · ${statusLabel}`);
@@ -1997,29 +2005,8 @@ export function registerDelegateTool(pi: any, deps: DelegateDeps): void {
 				const listing = subs.map((s) => `- ${s.timestamp ?? "(unknown time)"}  ${s.id ?? "(no id)"}\n  ${s.file}`).join("\n") || "(no sub-sessions recorded yet — they appear after a subagent's first message)";
 				return { content: [{ type: "text", text: `Sub-sessions of this session (persistent subagent transcripts):\n${listing}` }], details: details("single") };
 			}
-			if (params?.action === "status") {
-				const entries = watcher.entries();
-				const activity = (e: typeof entries[number]) => e.state !== "running" ? "" : ` · ${e.progress.turns} turn${e.progress.turns === 1 ? "" : "s"}${e.progress.lastTool ? ` · last: ${e.progress.lastTool}` : ""}`;
-				const listing = entries.map((e) => `- run ${e.runId} · ${e.agent} · ${e.state} · "${truncateWithEllipsis(e.task.replace(/\s+/g, " "), MAX_TASK_SUMMARY_CHARS)}" · ${formatElapsed(e.elapsedMs)}${activity(e)}${e.deliveryError ? ` · ${e.deliveryError}` : ""}`).join("\n");
-				return {
-					content: [{ type: "text", text: entries.length
-						? `Runs (${entries.length}):\n${listing}\n\nQueued/running outcomes are pushed automatically — no polling. Delivery-pending means insertion is unconfirmed, not necessarily failed. {action: "retry-delivery", runId} explicitly resubmits a retained Result and may duplicate a delayed message; it never reruns the Worker.`
-						: '(no live runs or retained Results — dispatch with {agent, task}; {action: "sessions"} lists finished transcripts.)' }],
-					details: details("single"),
-				};
-			}
-			if (params?.action === "steer") {
-				const message = typeof params.message === "string" ? params.message.trim() : "";
-				if (!Number.isSafeInteger(params.runId) || params.runId < 1 || !message) return error('steer requires {action: "steer", runId: <number>, message: "<instruction>"}. Use {action: "status"} to list runs.');
-				const out = await watcher.steer(params.runId, message);
-				if (out.ok === false) return error(`steer failed: ${out.error}`);
-				return {
-					content: [{ type: "text", text: `Message queued for run ${params.runId}; the Worker reads it after its current turn and keeps its context. Its Result still arrives as usual.` }],
-					details: details("single"),
-				};
-			}
 			if (params?.action === "cancel" || params?.action === "retry-delivery") {
-				if (!Number.isSafeInteger(params.runId) || params.runId < 1) return error(`${params.action} requires {action: "${params.action}", runId: <number>}. Use {action: "status"} to list runs.`);
+				if (!Number.isSafeInteger(params.runId) || params.runId < 1) return error(`${params.action} requires {action: "${params.action}", runId: <number>}. Run ids are in the acceptance and in each Result header.`);
 				const out = params.action === "cancel" ? watcher.cancel(params.runId) : watcher.retryDelivery(params.runId);
 				if (out.ok === false) return error(`${params.action} failed: ${out.error}`);
 				return {
@@ -2042,6 +2029,14 @@ export function registerDelegateTool(pi: any, deps: DelegateDeps): void {
 			if (tasks.some((t) => !t || typeof t.agent !== "string" || typeof t.task !== "string" || !t.agent || !t.task || (t.cwd !== undefined && typeof t.cwd !== "string"))) return error("Each task requires nonempty agent and task strings, and an optional string cwd.", mode);
 			const unknown = [...new Set(tasks.map((t) => t.agent))].filter((name) => !agents.some((a) => a.name === name));
 			if (unknown.length) return error(`Unknown agent(s): ${unknown.join(", ")}. Available: ${agents.map((a) => a.name).join(", ") || "none"}`, mode);
+			const resumeSession = typeof params.resume === "string" && params.resume.trim() ? path.resolve(params.resume.trim()) : undefined;
+			if (params.resume !== undefined && !resumeSession) return error("resume must be a nonempty session path.", mode);
+			if (resumeSession) {
+				if (!hasSingle) return error("resume works in single mode only: {agent, task, resume}.", mode);
+				// Only this parent's own sub-sessions: a Result on this branch named it.
+				if (!ownSubSessions(ctx).has(resumeSession)) return error(`Cannot resume ${resumeSession}: not a sub-session of this session. Use the \`Subagent session:\` path from one of this session's Results.`);
+				if (resuming.has(resumeSession)) return error(`Cannot resume ${resumeSession}: another run is already continuing it. Wait for its Result.`);
+			}
 			const asyncMode = !hasChain && (params.async ?? deps.getAsyncDefault?.() ?? true);
 			const toolSignal = asyncMode ? undefined : signal ?? deps.getSignal();
 			if (toolSignal?.aborted) return error("Delegation aborted before admission.", mode);
@@ -2056,7 +2051,7 @@ export function registerDelegateTool(pi: any, deps: DelegateDeps): void {
 				return {
 					runId, agent: task.agent, task: task.task, mode,
 					widgetKey: fleetKey(runId, mode, index), pushResult: !!asyncMode,
-					start: ({ signal: ownedSignal, registerKill, registerSteer, onProgress }) => runAgentCall({
+					start: ({ signal: ownedSignal, registerKill, onProgress }) => runAgentCall({
 						defaultCwd: deps.getCwd(), dispatchDefaults, agents,
 						agentName: task.agent, task: task.task,
 						maxTurns: agent.maxTurns ?? deps.getMaxTurns?.() ?? DEFAULT_MAX_TURNS,
@@ -2064,16 +2059,17 @@ export function registerDelegateTool(pi: any, deps: DelegateDeps): void {
 						blockedTools: [...new Set([...(deps.getChildBlockedTools?.() ?? []), ...(agent.blockTools ?? [])])],
 						extensions, parentPrompt, getAllTools: () => pi.getAllTools(),
 						cwd: task.cwd, step: hasChain ? index + 1 : undefined,
-						signal: ownedSignal, registerKill, registerSteer, onProgress, onUpdate: partial,
+						signal: ownedSignal, registerKill, onProgress, onUpdate: partial,
 						makeDetails: (results) => details(mode, results),
 						sessionOpts: { persist: deps.getChildSessions?.() ?? true, parentSessionFile: deps.getParentSessionFile?.(ctx) },
+						resumeSession,
 					}),
 				};
 			};
 			const acceptedResult = (runs: RunHandle[]) => ({
 				content: [{ type: "text", text: `Accepted ${runs.length === 1 ? `run ${runs[0].runId} — ${runs[0].agent}` : `${runs.length} runs`}:\n` +
 					runs.map((r) => `- run ${r.runId} — ${r.agent} · ${r.state}: "${truncateWithEllipsis(r.task.replace(/\s+/g, " "), MAX_TASK_SUMMARY_CHARS)}"`).join("\n") +
-					'\n\nResults are pushed as runs settle — end your turn or keep working; do not poll. Acceptance may mean queued, not launched. Actions: {action: "status"} · {action: "cancel", runId} · {action: "sessions"}.' }],
+					'\n\nResults are pushed as runs settle — end your turn or keep working; do not poll. Acceptance may mean queued, not launched. Actions: {action: "cancel", runId} · {action: "sessions"}.' }],
 				details: { mode: "accepted", results: [], accepted: runs.map((r) => ({ runId: r.runId, agent: r.agent, task: r.task, state: r.state })) } satisfies SubagentDetails,
 			});
 			const chainResults: SingleResult[] = [];
@@ -2109,10 +2105,14 @@ export function registerDelegateTool(pi: any, deps: DelegateDeps): void {
 						try { emit(); } catch { /* UI cannot change an outcome */ }
 						return result;
 					}));
-					const summaries = results.map((r) => withTouchedFiles(`### [${r.agent}] ${isFailedResult(r) ? `failed${r.stopReason && r.stopReason !== "end" ? ` (${r.stopReason})` : ""}` : "completed"}\n\n${truncateParallelOutput(getResultOutput(r))}`, r.messages));
+					const summaries = results.map((r) => withTouchedFiles(`### [${r.agent}] ${isFailedResult(r) ? `failed${r.stopReason && r.stopReason !== "end" ? ` (${r.stopReason})` : ""}` : `completed${verdictSuffix(resultVerdict(r))}`}\n\n${truncateParallelOutput(getResultOutput(r))}`, r.messages));
 					return { content: [{ type: "text", text: `Parallel: ${results.filter((r) => !isFailedResult(r)).length}/${results.length} succeeded\n\n${summaries.join("\n\n---\n\n")}` }], details: details("parallel", results) };
 				}
 				const handle = watcher.start(makeInput(tasks[0], 0, asyncMode ? undefined : onUpdate));
+				if (resumeSession) {
+					resuming.add(resumeSession);
+					void handle.result.finally(() => resuming.delete(resumeSession));
+				}
 				if (asyncMode) return acceptedResult([handle]);
 				const result = await handle.result;
 				if (isFailedResult(result)) return error(withTouchedFiles(`Agent ${result.stopReason || "failed"}: ${getResultOutput(result)}`, result.messages), "single", [result]);

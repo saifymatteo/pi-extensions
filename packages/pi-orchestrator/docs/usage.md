@@ -49,10 +49,21 @@ These actions never launch Workers:
 |---|---|
 | `{action: "list"}` | Show the current fleet. |
 | `{action: "sessions"}` | List the current parent's persistent subagent transcripts, newest first. |
-| `{action: "status"}` | Show queued and active runs (running ones with turn count and latest tool call), plus pending or failed outcome delivery. |
-| `{action: "steer", runId, message}` | Redirect a running Worker that runs long, drifts out of scope, or takes the wrong approach. The message lands after its current turn; the Worker keeps its context and its Result arrives as usual. Queued and finished runs refuse. |
 | `{action: "cancel", runId}` | Cancel one run, including queued work; its cancelled outcome is still returned or delivered. |
 | `{action: "retry-delivery", runId}` | Explicitly resubmit a retained async outcome, never rerun the Worker. An earlier ambiguous submission may cause duplicates; confirmed insertion is never resent. |
+
+## Report verdict
+
+Every Worker, custom agents included, is told to open its final message with one word on its own line: `done`, `question` or `blocked`. The word shows after the run status in the delivered Result header (`✓ Run 3 — worker — completed · blocked`), and in the fleet widget and the Atelier panel while the Result is retained. The orchestrator is told to check a `done`, settle or escalate a `question`, and unblock or re-plan a `blocked`. A report without the word keeps the plain header.
+
+## Resume
+
+`{agent, task, resume: "<Subagent session path>"}` continues a finished Worker instead of starting a fresh one. The child loads that session (RPC `switch_session`) and receives `task` as `Reply from the orchestrator: …`, so it keeps everything it read and did. Its Result carries the same session path, so a Worker can be resumed again.
+
+- Single mode only; the path must appear in a Result of the current parent session (the sub-session header link is best-effort, so it is not the proof).
+- One live continuation per session: a second `resume` of a session that is still running is refused.
+- A session that fails to load fails the run; the reply is never sent to an empty session.
+- Resume works even with `childSessions: false`: the continued session already exists on disk.
 
 Every `agent` field in the tool schema carries an enum of the fleet discovered at extension load (free-form input when the fleet is empty). The `list` action and `Unknown agent` error reflect the current fleet, including agents added mid-session. See [agent discovery](custom-agents.md#agent-discovery) for directories and precedence.
 

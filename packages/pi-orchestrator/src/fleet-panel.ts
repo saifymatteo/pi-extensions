@@ -1,6 +1,7 @@
 import { stripVTControlCharacters } from "node:util";
 import { fleetHeaderLines, formatTokens, type OrchestratorMode } from "./delegate.ts";
 import type { RunningTask } from "./run-lifecycle.ts";
+import { verdictSuffix } from "./verdict.ts";
 
 // Public pi-atelier sidebar protocol v1. No import/runtime dependency on Atelier.
 // https://github.com/michaelmjhhhh/pi-atelier/blob/main/src/sidebar-panels.ts
@@ -38,7 +39,10 @@ export function renderFleetPanel(tasks: RunningTask[], agentNames: string[], mod
 		});
 		groups = tasks.map((task) => {
 			if (task.state === "queued") return [{ text: `${task.agent} · queued`, role: "muted" }];
-			if (task.state === "delivery-pending") return [{ text: `${task.agent} · result pending`, role: "caution" }];
+			if (task.state === "delivery-pending") return [{
+				text: `${task.agent} · result pending${verdictSuffix(task.verdict)}`,
+				role: task.verdict === "blocked" ? "error" : "caution",
+			}];
 			if (task.state === "delivery-failed") return [{ text: `${task.agent} · delivery failed`, role: "error" }];
 			return [
 				{ text: `${task.agent} · turn ${task.toolTurns}`, role: "primary" },

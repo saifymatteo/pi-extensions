@@ -2,7 +2,7 @@
 
 [Quickstart](../README.md) · [Configuration](configuration.md) · [Usage](usage.md)
 
-Every agent is a markdown file: YAML frontmatter plus a body that becomes the agent's system prompt.
+Every agent is a markdown file: YAML frontmatter plus a body that becomes the agent's system prompt. The orchestrator appends a short [report verdict](usage.md#report-verdict) instruction to every body, so your agent's output format still applies after its first word.
 
 | Field | Type | Meaning |
 |---|---|---|
