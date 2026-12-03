@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.2] - 2026-12-03
+
 ### Changed
 
 - The settings dialog now comes from the shared `@saifymatteo/pi-kit` dependency instead of a copied file. No visible change.

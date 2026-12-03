@@ -4,6 +4,8 @@ All notable changes to this package are documented here. Formats follow [Keep a 
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-03
+
 ### Changed
 
 - The settings dialog now comes from the shared `@saifymatteo/pi-kit` dependency instead of a copied file. No visible change.

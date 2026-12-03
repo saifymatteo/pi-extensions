@@ -4,6 +4,8 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-03
+
 ### Changed
 
 - The settings dialog now comes from the shared `@saifymatteo/pi-kit` dependency instead of a copied file. No visible change.

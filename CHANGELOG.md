@@ -4,6 +4,8 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+## [0.1.35] - 2026-12-03
+
 ### Added
 
 - pi-session-rename: `/session-rename now` and `/session-rename settings` (trigger `first` or `latest`, `timeoutSeconds`); each title model now times out on its own, and when all fail the first prompt becomes the title.
