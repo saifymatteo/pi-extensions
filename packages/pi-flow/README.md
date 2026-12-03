@@ -20,7 +20,7 @@ pi -e ./packages/pi-flow
 
 | Command | Does |
 | --- | --- |
-| `/flow grill <task-url> [notes]` | New session, then `/skill:grill-with-docs` with your arguments. Starts fresh work. |
+| `/flow grill <task-url> [notes]` | New session, then `/skill:grill-with-docs` with your arguments. Starts fresh work. The phase ends at a confirmed plan: the agent stops there and you start the next phase. |
 | `/flow spec` | In the current session, at the end of planning: `/skill:to-spec`. Whether it also writes tickets is your choice: see Settings. |
 | `/flow implement <spec-url> [ticket-urls...]` | New session, then `/skill:implement-spec` with the spec URL, and the ticket URLs when you give them. |
 | `/flow review` | New session that reviews the branch against the spec (or the original report), fixes faults and opens a PR. |

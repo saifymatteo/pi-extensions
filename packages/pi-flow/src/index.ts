@@ -43,7 +43,12 @@ type Pending = { model: Model; thinking?: Thinking; failed?: string };
 // New-session phases ship without a model: /flow stops until flow.json names one.
 export const DEFAULTS: { phases: Record<string, Phase> } = {
   phases: {
-    grill: { newSession: true, start: true, thinking: "high", prompt: "/skill:grill-with-docs {args}" },
+    grill: {
+      newSession: true,
+      start: true,
+      thinking: "high",
+      prompt: "/skill:grill-with-docs {args}\nThis phase ends at a confirmed plan. Stop there and wait for the user to start the next phase.",
+    },
     // Which skills write the spec and its tickets is the user's choice: set it in flow.json.
     spec: { newSession: false, prompt: "/skill:to-spec {args?}" },
     implement: { newSession: true, thinking: "high", prompt: "/skill:implement-spec {args?}\nSpec: {spec}\n{tickets?}" },

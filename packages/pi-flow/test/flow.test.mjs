@@ -131,6 +131,8 @@ test('the created config holds $schema and the default phases; schema keys match
   const created = JSON.parse(readFileSync(join(dir, 'extensions', 'flow.json'), 'utf8'));
   assert.equal(created.$schema, ext.SCHEMA_URL);
   assert.deepEqual(Object.keys(created.phases), ['grill', 'spec', 'implement', 'review', 'bug']);
+  // The grill phase names its own end, so a confirmed plan is not read as a go-ahead to build.
+  assert.match(created.phases.grill.prompt, /ends at a confirmed plan/);
   const schemaKeys = Object.keys(JSON.parse(readFileSync(new URL('../schemas/flow.schema.json', import.meta.url), 'utf8')).$defs.phase.properties);
   for (const phase of Object.values(created.phases)) for (const key of Object.keys(phase)) assert.ok(schemaKeys.includes(key), key);
   const schema = JSON.parse(readFileSync(new URL('../schemas/flow.schema.json', import.meta.url), 'utf8'));
