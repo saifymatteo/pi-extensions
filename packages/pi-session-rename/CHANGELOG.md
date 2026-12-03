@@ -4,6 +4,14 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+### Added
+
+- `timeoutSeconds` (default 60) sets the time limit for each model. A model that times out now falls through to the next one; before, one 60-second deadline covered all models, so a hung first model skipped every fallback.
+
+### Changed
+
+- When every model fails, the first prompt becomes the title. Before, the next prompt retried, so the title could come from a later prompt.
+
 ## [0.3.1] - 2026-12-02
 
 ### Changed

@@ -4,7 +4,7 @@
 
 *After the first prompt, the session gets a generated title. It appears in the footer and in the terminal tab title.*
 
-Automatically title main interactive sessions from the first submitted prompt and optionally mirror the name to a Herdr tab. Manual names take precedence; failed generation retries on later prompts.
+Automatically title main interactive sessions from the first submitted prompt and optionally mirror the name to a Herdr tab. Manual names take precedence. When every model fails, the first prompt itself becomes the title, so later prompts never retitle the session.
 
 ## Running locally
 
@@ -22,7 +22,7 @@ No slash commands or shortcuts are registered. Submit a real prompt (including `
 
 ## Settings and storage
 
-Reads `<agent-dir>/extensions/session-rename.json` on each request, where `<agent-dir>` is `PI_CODING_AGENT_DIR` or `~/.pi/agent`. Expected keys: `model` and optional `fallbackModels`, each entry `{"provider", "id", "thinking"?, "baseUrl"?}` (the pi-blackhole model shape). `thinking` is off/minimal/low/medium/high/xhigh/max, default `low`. An entry with `baseUrl` is called directly over the OpenAI Chat Completions API with the `auth.json` credential for its provider (`key`, else `access`; none means keyless), so providers registered by other extensions (e.g. 9router) work without those extensions loaded; `thinking` is sent as `reasoning_effort` capped at `high`. Other entries go through Pi's model registry. Entries are tried in order: when a reply fails (an error, cut off by the token limit, or not title JSON), the next entry is asked, and a warning appears only when all fail. With thinking on, a request may use up to 4,096 output tokens so reasoning models have room to finish. Legacy `"provider/model-id"` strings, `fallbacks`, and a top-level `thinking` default still load. A missing file is created once with only the `$schema` line. That line points editors at `schemas/session-rename.schema.json` and is ignored at runtime.
+Reads `<agent-dir>/extensions/session-rename.json` on each request, where `<agent-dir>` is `PI_CODING_AGENT_DIR` or `~/.pi/agent`. Expected keys: `model` and optional `fallbackModels`, each entry `{"provider", "id", "thinking"?, "baseUrl"?}` (the pi-blackhole model shape). `thinking` is off/minimal/low/medium/high/xhigh/max, default `low`. An entry with `baseUrl` is called directly over the OpenAI Chat Completions API with the `auth.json` credential for its provider (`key`, else `access`; none means keyless), so providers registered by other extensions (e.g. 9router) work without those extensions loaded; `thinking` is sent as `reasoning_effort` capped at `high`. Other entries go through Pi's model registry. Entries are tried in order: when a reply fails (an error, a timeout, cut off by the token limit, or not title JSON), the next entry is asked. `timeoutSeconds` (default 60) is the limit for each entry. When all fail, one warning appears and the first prompt becomes the title. With thinking on, a request may use up to 4,096 output tokens so reasoning models have room to finish. Legacy `"provider/model-id"` strings, `fallbacks`, and a top-level `thinking` default still load. A missing file is created once with only the `$schema` line. That line points editors at `schemas/session-rename.schema.json` and is ignored at runtime.
 
 ```json
 {
@@ -35,7 +35,7 @@ Reads `<agent-dir>/extensions/session-rename.json` on each request, where `<agen
 
 ## Privacy and operations
 
-Sends up to 4,000 prompt characters and the current generated title to the configured provider using Pi credentials (the `auth.json` entry for `baseUrl` entries); never assistant/tool output. Requests have a 60-second deadline and may incur cost. Writes session name/ownership entries, watches the session file, and may invoke the external `herdr` executable to rename/restore tabs. Recovery state contains original tab labels. Isolation of the agent directory alone does not isolate the fixed Herdr state path; unset Herdr variables when testing.
+Sends up to 4,000 prompt characters and the current generated title to the configured provider using Pi credentials (the `auth.json` entry for `baseUrl` entries); never assistant/tool output. Each model request has a `timeoutSeconds` deadline (default 60) and may incur cost. Writes session name/ownership entries, watches the session file, and may invoke the external `herdr` executable to rename/restore tabs. Recovery state contains original tab labels. Isolation of the agent directory alone does not isolate the fixed Herdr state path; unset Herdr variables when testing.
 
 ## Compatibility
 

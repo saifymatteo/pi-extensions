@@ -114,7 +114,7 @@ test('schema properties match the config keys the loader reads plus $schema', as
   const extension = loadExtension(new URL('../src/index.ts', import.meta.url), {}, {
     process: { ...process, env: { PI_CODING_AGENT_DIR: dir } }, JSON: json,
   });
-  assert.equal(extension.readConfig().length, 0);
+  assert.equal(extension.readConfig().models.length, 0);
   const schema = JSON.parse(readFileSync(new URL('../schemas/session-rename.schema.json', import.meta.url), 'utf8'));
   assert.equal(schema.$id, 'https://raw.githubusercontent.com/saifymatteo/pi-extensions/main/packages/pi-session-rename/schemas/session-rename.schema.json');
   assert.deepEqual(Object.keys(schema.properties).sort(), [...read, '$schema'].sort());
@@ -136,4 +136,47 @@ test('missing config is created once with only $schema; an existing file is kept
   writeFileSync(path, '{"model":"a/b"}');
   ensureConfig();
   assert.equal(readFileSync(path, 'utf8'), '{"model":"a/b"}');
+});
+
+test('a hung model times out per entry and falls through; when all fail the first prompt becomes the title', async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const dir = mkdtempSync(join(tmpdir(), 'pi-rename-timeout-'));
+  mkdirSync(join(dir, 'extensions'));
+  writeFileSync(join(dir, 'extensions', 'session-rename.json'), JSON.stringify({
+    timeoutSeconds: 0.05,
+    model: { provider: 'r', id: 'hangs', baseUrl: 'https://router.invalid/v1' },
+    fallbackModels: [{ provider: 'r', id: 'also-hangs', baseUrl: 'https://router.invalid/v1' }],
+  }));
+  const calls = [];
+  // Never answers and ignores the abort signal, like a stuck upstream.
+  const fetch = async (_url, init) => { calls.push(JSON.parse(init.body).model); return new Promise(() => {}); };
+  const extension = loadExtension(new URL('../src/index.ts', import.meta.url), {}, {
+    process: { ...process, env: { PI_CODING_AGENT_DIR: dir } }, fetch,
+  });
+  const handlers = {};
+  let name;
+  const warnings = [];
+  let titled;
+  const done = new Promise(r => { titled = r; });
+  extension.default({
+    on: (event, fn) => { handlers[event] = fn; },
+    getSessionName: () => name,
+    setSessionName: n => { name = n; titled(); },
+    appendEntry: () => {},
+  });
+  const ctx = { mode: 'tui', ui: { notify: m => warnings.push(m) }, modelRegistry: {},
+    sessionManager: { getHeader: () => ({}), getBranch: () => [], getSessionFile: () => undefined } };
+  await handlers.session_start({}, ctx);
+  await handlers.input({ text: 'the login page throws' }, ctx);
+  await done;
+  assert.deepEqual(calls, ['hangs', 'also-hangs']);
+  assert.equal(name, 'the login page throws');
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /r\/hangs: timed out after 0\.05s; r\/also-hangs: timed out/);
+  // A title now exists, so a later prompt neither calls a model nor renames.
+  await handlers.input({ text: 'something else entirely' }, ctx);
+  assert.equal(calls.length, 2);
+  assert.equal(name, 'the login page throws');
 });
