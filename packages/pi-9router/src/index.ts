@@ -29,7 +29,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 				ctx.ui.notify("Usage: /9router settings", "warning");
 				return;
 			}
-			const { jsonFileScope, openSettingsDialog } = await import("./settings-dialog.ts");
+			const { jsonFileScope, openSettingsDialog } = await import("@saifymatteo/pi-kit/settings-dialog");
 			await openSettingsDialog(ctx, {
 				title: "9Router settings",
 				scopes: [jsonFileScope("global", configPath(), SCHEMA_URL)],

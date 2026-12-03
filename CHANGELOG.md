@@ -4,6 +4,14 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+### Added
+
+- pi-session-rename: `/session-rename now` and `/session-rename settings` (trigger `first` or `latest`, `timeoutSeconds`); each title model now times out on its own, and when all fail the first prompt becomes the title.
+
+### Changed
+
+- The settings dialogs come from the new shared library `@saifymatteo/pi-kit`, a dependency, instead of a copy in each package.
+
 ## [0.1.34] - 2026-12-02
 
 ### Changed

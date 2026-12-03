@@ -33,6 +33,8 @@ export function loadExtension(file, stubs = {}, globals = {}) {
         if (!target) throw new Error(`Cannot resolve ${spec} from ${filename}`);
         return load(target);
       }
+      // The shared library is TypeScript source: transpile it like a local file.
+      if (spec.startsWith('@saifymatteo/pi-kit/')) return load(fileURLToPath(import.meta.resolve(spec)));
       if (isBuiltin(spec) || spec === 'typebox') return nativeRequire(spec);
       throw new Error(`Missing explicit test stub for ${spec} in ${filename}`);
     };

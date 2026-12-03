@@ -1,5 +1,5 @@
 // ABOUTME: `/ide settings`: Global / Project scope picker, then every simple pi-x-ide setting.
-// ABOUTME: Built on the shared settings dialog (src/settings-dialog.ts); saves patch the chosen file.
+// ABOUTME: Built on the shared settings dialog (@saifymatteo/pi-kit); saves patch the chosen file.
 import { existsSync } from "node:fs";
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import {
@@ -14,7 +14,7 @@ import {
   STATUS_DISPLAY_CONFIG_KEY,
 } from "../shared/config.ts";
 import { CONFIG_OPTIONS } from "../shared/config-options.ts";
-import { jsonFileScope, openSettingsDialog, type SettingsField } from "../settings-dialog.ts";
+import { jsonFileScope, openSettingsDialog, type SettingsField } from "@saifymatteo/pi-kit/settings-dialog";
 import type { PiIdeRuntime } from "./state.ts";
 import { updateIdeUi } from "./ui.ts";
 

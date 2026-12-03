@@ -22,6 +22,9 @@
       "./src/index.ts"
     ]
   },
+  "dependencies": {
+    "@saifymatteo/pi-kit": "^0.1.0"
+  },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",
     "@earendil-works/pi-tui": "*",

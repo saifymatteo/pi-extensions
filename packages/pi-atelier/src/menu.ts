@@ -537,7 +537,7 @@ export async function openAtelierControlCenter(
 					await sidebar.toggleToolList();
 					break;
 				case "advanced": {
-					const { openSettingsDialog } = await import("./settings-dialog.js");
+					const { openSettingsDialog } = await import("@saifymatteo/pi-kit/settings-dialog");
 					await openSettingsDialog(ctx, {
 						title: "Pi Atelier settings",
 						scopes: [

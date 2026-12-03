@@ -640,7 +640,7 @@ export default function zvec(pi: ExtensionAPI) {
 		description: "Edit global or project settings",
 		handler: async (_args, ctx) => {
 			// Lazy: keeps pi-tui off the startup import graph.
-			const { jsonFileScope, openSettingsDialog } = await import("./settings-dialog.ts");
+			const { jsonFileScope, openSettingsDialog } = await import("@saifymatteo/pi-kit/settings-dialog");
 			const root = findIndexRoot(ctx.cwd) ?? ctx.cwd;
 			await openSettingsDialog(ctx, {
 				title: "Zvec settings",

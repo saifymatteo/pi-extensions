@@ -1,6 +1,5 @@
 // Shared `/<command> settings` dialog: pick a scope (Global / Project), edit simple fields, ctrl+s saves.
-// Every package with a settings dialog ships an identical copy of this file at src/settings-dialog.ts;
-// scripts/check-packages.mjs asserts the copies match, so edit one and copy it to the others.
+// Packages import it from "@saifymatteo/pi-kit/settings-dialog", lazily inside the command handler.
 // Lists, maps, model chains and keymaps stay JSON-only: name their file in `footnote`.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";

@@ -787,7 +787,7 @@ export default function (pi: any) {
         ctx.ui.notify("Usage: /vision settings", "warning");
         return;
       }
-      const { jsonFileScope, openSettingsDialog } = await import("./settings-dialog.ts");
+      const { jsonFileScope, openSettingsDialog } = await import("@saifymatteo/pi-kit/settings-dialog");
       const cfgPath = join(piAgentDir(), "extensions", "vision-toolkit.json");
       await openSettingsDialog(ctx, {
         title: "Vision settings",

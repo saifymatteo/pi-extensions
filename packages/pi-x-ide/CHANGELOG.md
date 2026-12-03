@@ -4,6 +4,10 @@ Release notes are recorded from 1.21.0 onward. Earlier fork history: [saifymatte
 
 ## [Unreleased]
 
+### Changed
+
+- The settings dialog now comes from the shared `@saifymatteo/pi-kit` dependency instead of a copied file. No visible change.
+
 ## [1.25.1] - 2026-12-02
 
 ### Changed

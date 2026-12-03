@@ -1,0 +1,32 @@
+{
+  "name": "@saifymatteo/pi-kit",
+  "version": "0.1.0",
+  "description": "Shared helpers for @saifymatteo Pi extensions: the /<command> settings dialog. A library, not a Pi package.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    "./settings-dialog": "./src/settings-dialog.ts"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "homepage": "https://github.com/saifymatteo/pi-extensions/tree/main/lib/pi-kit#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/saifymatteo/pi-extensions.git",
+    "directory": "lib/pi-kit"
+  }
+}

@@ -2,6 +2,7 @@
 # no NPM_TOKEN. Two tag forms:
 #   <package>-v<version>        one standalone package, e.g. pi-session-id-v0.1.0
 #   pi-extensions-v<version>    the all-in-one root collection package
+#   pi-kit-v<version>           the shared library in lib/pi-kit
 name: Publish to npm
 on:
   push:
@@ -29,14 +30,15 @@ jobs:
             const match = process.env.GITHUB_REF_NAME.match(/^(.+)-v(\d+\.\d+\.\d+(?:[-+][\w.]+)?)$/);
             if (!match) { console.error("Tag " + process.env.GITHUB_REF_NAME + " must be <package>-v<version> or pi-extensions-v<version>"); process.exit(1); }
             const [, pkg, version] = match;
-            const manifestPath = pkg === "pi-extensions" ? "./package.json" : "./packages/" + pkg + "/package.json";
+            const dir = pkg === "pi-extensions" ? "." : pkg === "pi-kit" ? "lib/pi-kit" : "packages/" + pkg;
+            const manifestPath = "./" + dir + "/package.json";
             let manifest;
             try { manifest = require(manifestPath); }
             catch { console.error("No package for tag: " + pkg); process.exit(1); }
             if (manifest.version !== version) { console.error("Tag version " + version + " does not match " + manifest.name + " package.json version " + manifest.version); process.exit(1); }
             console.log("package=" + pkg);
             console.log("version=" + version);
-            console.log("dir=" + (pkg === "pi-extensions" ? "." : "packages/" + pkg));
+            console.log("dir=" + dir);
           ' >> "$GITHUB_OUTPUT"
       - run: npm ci
       - run: npm run typecheck

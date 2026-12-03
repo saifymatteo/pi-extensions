@@ -1,4 +1,5 @@
-// Publishes every workspace package (inventory order), then the root collection tarball.
+// Publishes the pi-kit library first (packages depend on it), then every workspace package
+// (inventory order), then the root collection tarball.
 // Usage: node scripts/publish-all.mjs [--interactive] [-- --otp=NNNNNN]
 // Extra args after `--` are forwarded to every `npm publish` (e.g. --otp=NNNNNN).
 // --interactive: hand npm the terminal so its own web-auth/OIDC flow (browser 2FA
@@ -26,6 +27,7 @@ console.log(`npm: logged in as ${whoami.stdout.trim()}`);
 
 const inventory = JSON.parse(readFileSync(resolve(root, 'inventory.json'), 'utf8'));
 const targets = [
+  { name: '@saifymatteo/pi-kit', cwd: resolve(root, 'lib/pi-kit') },
   ...inventory.extensions.map(e => ({
     name: `@saifymatteo/${e.directory}`,
     cwd: resolve(root, 'packages', e.directory),

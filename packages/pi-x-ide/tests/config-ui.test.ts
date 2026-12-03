@@ -16,7 +16,7 @@ import {
   resolvePiProjectConfigPath,
   SCHEMA_URL,
 } from "../src/shared/config.ts";
-import { applySettingsPatch, createSettingsDialog } from "../src/settings-dialog.ts";
+import { applySettingsPatch, createSettingsDialog } from "@saifymatteo/pi-kit/settings-dialog";
 
 const KEY = { down: "\u001b[B", enter: "\r", space: " ", esc: "\u001b", ctrlS: String.fromCharCode(19), x: "x" };
 const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text };

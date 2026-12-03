@@ -47,12 +47,15 @@ assert.deepEqual(json(resolve(root, 'schemas/pi-extensions.schema.json')).proper
   const listed = [...hub.slice(hub.indexOf('const PACKAGES'), hub.indexOf('];', hub.indexOf('const PACKAGES'))).matchAll(/"(pi-[a-z0-9-]+)"/g)].map(m => m[1]);
   assert.deepEqual(listed, inventory.extensions.map(e => e.directory), 'collection/pi-extensions.ts PACKAGES drift from inventory.json');
 }
-// Shared /<command> settings dialog: every package's copy must match pi-x-ide's.
-const dialogSource = readFileSync(resolve(root, 'packages/pi-x-ide/src/settings-dialog.ts'), 'utf8');
-for (const directory of actual) {
-  const copy = resolve(root, 'packages', directory, 'src/settings-dialog.ts');
-  if (existsSync(copy)) assert.equal(readFileSync(copy, 'utf8'), dialogSource, `${directory}: src/settings-dialog.ts drifted from pi-x-ide`);
-}
+// Shared code lives in the @saifymatteo/pi-kit library (lib/pi-kit), never copied into a package.
+const kit = json(resolve(root, 'lib/pi-kit/package.json'));
+assert.equal(kit.name, '@saifymatteo/pi-kit');
+assert.equal(kit.pi, undefined, 'pi-kit is a library: no pi manifest, so Pi never loads it as an extension');
+assert.equal(kit.license, 'AGPL-3.0-only');
+assert.deepEqual(kit.publishConfig, { access: 'public' });
+assert.equal(kit.dependencies, undefined, 'pi-kit imports only Node built-ins and host peers');
+for (const [subpath, target] of Object.entries(kit.exports)) assert.ok(existsSync(resolve(root, 'lib/pi-kit', target)), `pi-kit: export ${subpath} -> missing ${target}`);
+for (const directory of actual) assert.ok(!existsSync(resolve(root, 'packages', directory, 'src/settings-dialog.ts')), `${directory}: import @saifymatteo/pi-kit/settings-dialog instead of copying it`);
 assert.equal(readFileSync(resolve(root, 'packages/pi-decisions/schemas/service-models.schema.json'), 'utf8'), readFileSync(resolve(root, 'packages/pi-tts/schemas/service-models.schema.json'), 'utf8'), 'service-models schema copies drift');
 for (const skillPath of manifest.pi.skills ?? []) {
   assert.ok(existsSync(resolve(root, skillPath)), `root: skill path not found: ${skillPath}`);
@@ -96,6 +99,7 @@ for (const { directory } of inventory.extensions) {
       } else if (!isBuiltin(spec)) {
         const dep = spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0];
         assert.ok(pkg.peerDependencies?.[dep] || pkg.dependencies?.[dep] || ((/[\\/]tests?[\\/]/.test(path) || path.endsWith("vitest.config.ts")) && pkg.devDependencies?.[dep]), `${directory}: undeclared dependency ${dep}`);
+        if (dep === kit.name) assert.equal(pkg.dependencies?.[dep], `^${kit.version}`, `${directory}: depend on ${kit.name}@^${kit.version}`);
         if (hostPackages.has(dep)) {
           assert.equal(pkg.peerDependencies?.[dep], '*', `${directory}: host API must be a peer`);
           assert.ok(!pkg.dependencies?.[dep], `${directory}: do not bundle the host`);

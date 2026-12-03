@@ -4,6 +4,10 @@ Release notes are recorded from 0.20.1 onward. Earlier fork and upstream history
 
 ## [Unreleased]
 
+### Changed
+
+- The settings dialog now comes from the shared `@saifymatteo/pi-kit` dependency instead of a copied file. No visible change.
+
 ## [0.22.2] - 2026-12-02
 
 ### Changed

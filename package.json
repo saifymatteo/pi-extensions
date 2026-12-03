@@ -5,7 +5,8 @@
 	"license": "AGPL-3.0-only",
 	"description": "Independently installable Pi extensions",
 	"workspaces": [
-		"packages/*"
+		"packages/*",
+		"lib/*"
 	],
 	"scripts": {
 		"check": "node scripts/check-packages.mjs",
@@ -19,6 +20,7 @@
 		"demo": "node scripts/screenshots/demo.mjs"
 	},
 	"dependencies": {
+		"@saifymatteo/pi-kit": "^0.1.0",
 		"jsonc-parser": "^3.3.1"
 	},
 	"devDependencies": {

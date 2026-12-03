@@ -13,6 +13,7 @@ Release notes are recorded from 0.1.3 onward.
 
 ### Changed
 
+- The settings dialog now comes from the shared `@saifymatteo/pi-kit` dependency instead of a copied file. No visible change.
 - When every model fails, the first prompt becomes the title. Before, the next prompt retried, so the title could come from a later prompt.
 
 ## [0.3.1] - 2026-12-02

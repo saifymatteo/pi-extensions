@@ -11,7 +11,12 @@ const result = spawnSync(process.execPath, [process.env.npm_execpath, 'pack', '-
 });
 if (result.error || result.status !== 0) throw new Error(result.error?.message || result.stderr);
 const parsed = JSON.parse(result.stdout);
-const packages = Array.isArray(parsed) ? parsed : Object.values(parsed);
+const all = Array.isArray(parsed) ? parsed : Object.values(parsed);
+const kit = all.find(pkg => pkg.name === '@saifymatteo/pi-kit');
+assert.ok(kit, 'lib/pi-kit must pack');
+assert.deepEqual(kit.files.map(file => file.path).sort(), ['CHANGELOG.md', 'LICENSE', 'README.md', 'package.json', 'src/settings-dialog.ts'], '@saifymatteo/pi-kit: unexpected packed files');
+console.log(`PASS ${kit.name}: ${kit.files.length} prospective files (library)`);
+const packages = all.filter(pkg => pkg !== kit);
 const inventory = JSON.parse(readFileSync(resolve(root, 'inventory.json'), 'utf8'));
 assert.deepEqual(packages.map(pkg => pkg.name).sort(), inventory.extensions.map(e => `@saifymatteo/${e.directory}`).sort());
 

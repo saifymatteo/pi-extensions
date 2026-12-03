@@ -31,6 +31,7 @@ console.log(`npm: logged in as ${whoami.stdout.trim()}`);
 
 const inventory = JSON.parse(readFileSync(resolve(root, 'inventory.json'), 'utf8'));
 const names = [
+  '@saifymatteo/pi-kit',
   ...inventory.extensions.map(e => `@saifymatteo/${e.directory}`),
   '@saifymatteo/pi-extensions', // root collection is published by tags too
 ];

@@ -594,7 +594,7 @@ export default function (pi: ExtensionAPI) {
     handler: async (args: string, ctx: ExtensionContext) => {
       const sub = args.trim();
       if (sub === "settings") {
-        const { jsonFileScope, openSettingsDialog } = await import("./settings-dialog.ts");
+        const { jsonFileScope, openSettingsDialog } = await import("@saifymatteo/pi-kit/settings-dialog");
         await openSettingsDialog(ctx, {
           title: "Session rename settings",
           scopes: [jsonFileScope("global", CONFIG_FILE, SCHEMA_URL)],

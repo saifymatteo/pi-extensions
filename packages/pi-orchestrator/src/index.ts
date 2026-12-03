@@ -585,7 +585,7 @@ ${policyCache.get()}` };
 
 	// One config file is selected (project, else user) and never merged, so the dialog edits exactly that file.
 	async function openOrchestratorSettings(ctx: any): Promise<void> {
-		const { openSettingsDialog } = await import("./settings-dialog.ts");
+		const { openSettingsDialog } = await import("@saifymatteo/pi-kit/settings-dialog");
 		const file = getConfigPath(configCwd);
 		const project = file.startsWith(path.join(configCwd, ".pi") + path.sep);
 		await openSettingsDialog(ctx, {

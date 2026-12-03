@@ -51,7 +51,7 @@ function disabledList(config: Record<string, unknown>): string[] {
 }
 
 async function openPackageToggles(ctx: ExtensionCommandContext): Promise<void> {
-	const { openSettingsDialog } = await import("../packages/pi-x-ide/src/settings-dialog.ts");
+	const { openSettingsDialog } = await import("@saifymatteo/pi-kit/settings-dialog");
 	await openSettingsDialog(ctx, {
 		title: "pi-extensions packages",
 		scopes: [
