@@ -21,13 +21,12 @@ pi -e ./packages/pi-flow
 | Command | Does |
 | --- | --- |
 | `/flow grill <task-url> [notes]` | New session, then `/skill:grill-with-docs` with your arguments. Starts fresh work. |
-| `/flow spec` | In the current session: `/skill:to-spec`. The first issue it creates becomes the spec, any further ones become tickets, and `/flow implement` goes in the editor: press Enter to continue. |
-| `/flow tickets` | In the current session: `/skill:to-tickets` on the saved spec. Every issue it creates is added to the tickets. |
-| `/flow implement [spec-url] [ticket-urls...]` | New session, then `/skill:implement-spec` with the spec and tickets (saved, or the URLs given, which replace them). |
+| `/flow spec` | In the current session, at the end of planning: `/skill:to-spec`. Whether it also writes tickets is your choice: see Settings. |
+| `/flow implement <spec-url> [ticket-urls...]` | New session, then `/skill:implement-spec` with the spec URL, and the ticket URLs when you give them. |
 | `/flow review` | New session that reviews the branch against the spec (or the original report), fixes faults and opens a PR. |
 | `/flow bug [report]` | New session that fixes a bug on a branch and commits. Starts fresh work. |
 
-Both skills ask you questions first; `/flow` keeps listening (footer: `flow: waiting for the spec issue(s)`) until a run creates issues or you start another phase. Issues are read from the output of the agent's `gh issue create` commands, not from links in its reply, so a related issue it mentions is never mistaken for the spec. If nothing was created that way, `/flow` says so and you pass the URLs to `/flow implement` yourself.
+`/flow` reads nothing back from a run. The spec URL crosses to the implement session by hand, because which issue is the spec cannot be told from the agent's output.
 
 Each new-session phase needs a `model`. A missing, unknown or unauthenticated model stops the phase with an error rather than running on whatever model is current.
 
@@ -47,13 +46,13 @@ No phase messages people. A PR is the furthest any built-in phase goes.
 {
   "phases": {
     "grill": { "start": true, "model": "claude-code/claude-fable-5-2", "thinking": "high", "prompt": "/skill:grill-with-docs {args}" },
-    "spec": { "newSession": false, "prompt": "/skill:to-spec {args?}", "capture": "spec", "next": "/flow implement" },
+    "spec": { "newSession": false, "prompt": "/skill:to-spec {args?}\nThen write tickets with the to-tickets skill when the work needs more than one. End with the `/flow implement <spec-url>` line to copy." },
     "implement": { "model": "claude-code/claude-opus-5-5", "thinking": "high", "prompt": "/skill:implement-spec {args?}\nSpec: {spec}\n{tickets?}" }
   }
 }
 ```
 
-A phase in the file replaces the built-in phase of the same name, and new names add phases. Edits apply on the next `/flow` without `/reload`.
+The built-in prompts name a skill and little else. Which skills a phase uses, and any instruction that joins them (as the `spec` line above joins spec and tickets), belong in your file. A phase in the file replaces the built-in phase of the same name, and new names add phases. Edits apply on the next `/flow` without `/reload`.
 
 ## Privacy and operations
 

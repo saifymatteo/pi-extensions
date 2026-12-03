@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Removed
+
+- `/flow tickets`, and the `capture` and `next` phase settings: `/flow` no longer records issues from `gh issue create` output. Pass the spec URL to `/flow implement`. To have one phase write spec and tickets, add that instruction to the `spec` prompt in `flow.json` (example in the README). A `flow.json` that still has these keys loads; the keys are ignored. A `tickets` or `spec` phase in your own `flow.json` stays as you wrote it.
+
 ## [0.1.2] - 2026-12-02
 
 ### Changed

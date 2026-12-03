@@ -53,20 +53,13 @@ function host(ext, claim) {
     instance = { handlers, commands };
   }
   bind();
-  return { log, ui, state: () => entries.findLast(e => e.customType === 'flow')?.data,
-    run: args => instance.commands.flow.handler(args, ctx()),
-    end: messages => instance.handlers.agent_end({ messages }, ctx()) };
+  return { log, ui, handlers: () => instance.handlers, state: () => entries.findLast(e => e.customType === 'flow')?.data,
+    run: args => instance.commands.flow.handler(args, ctx()) };
 }
 
-// A run where the agent creates issues with `gh issue create`, then mentions an unrelated issue in prose.
-const ghRun = urls => [
-  { role: 'assistant', content: urls.map((_, i) => ({ type: 'toolCall', id: `c${i}`, name: 'bash', arguments: { command: `gh issue create --title t${i} --body-file -` } })) },
-  ...urls.map((url, i) => ({ role: 'toolResult', toolCallId: `c${i}`, isError: false, content: [{ type: 'text', text: `Creating issue in acme/app\n\n${url}\n` }] })),
-  { role: 'assistant', content: [{ type: 'text', text: 'Done. Related: https://github.com/acme/app/issues/1' }] },
-];
 const issue = n => `https://github.com/acme/app/issues/${n}`;
 
-test('grill → spec → tickets → implement → review: typed text in the user message, instructions in a flow message', async () => {
+test('grill → spec → implement → review: typed text in the user message, instructions in a flow message', async () => {
   const { ext } = load({ phases: {
     grill: { start: true, model: 'claude-code/claude-fable-5-2', thinking: 'high', prompt: '/skill:grill-with-docs {args}' },
     implement: { model: 'claude-code/claude-opus-5-5', thinking: 'high', prompt: '/skill:implement-spec {args?}\nSpec: {spec}\n{tickets?}' },
@@ -78,28 +71,19 @@ test('grill → spec → tickets → implement → review: typed text in the use
     ['send', '/skill:grill-with-docs https://kanban.example/task/42 keep it small']]);
   assert.equal(h.state().task, 'https://kanban.example/task/42');
 
+  // The built-in spec phase runs in the same session and sends its skill alone.
   await h.run('spec');
   assert.deepEqual(h.log.at(-1), ['send', '/skill:to-spec']);
-  // to-spec first asks the user about seams: a run without issues keeps capture armed.
-  await h.end([{ role: 'assistant', content: [{ type: 'text', text: `Do these seams match? See ${issue(1)}` }] }]);
-  assert.equal(h.state().spec, undefined);
-  assert.match(h.ui.status, /waiting for the spec/);
-  await h.end(ghRun([issue(9)]));
-  assert.equal(h.state().spec, issue(9));
-  assert.equal(h.state().tickets.length, 0);
-  assert.equal(h.ui.editor, '/flow implement');
+  assert.equal(h.log.filter(l => l[0] === 'new').length, 1);
+  // Nothing is read back from a run: the spec is not saved, so implement asks for its URL.
+  assert.equal(h.handlers().agent_end, undefined);
   assert.equal(h.ui.status, undefined);
+  await h.run('implement');
+  assert.equal(h.ui.editor, '/flow implement ');
+  assert.match(h.log.at(-1)[1], /add a spec URL/);
 
-  // /to-tickets in the same session: every created issue is a ticket; prose links are ignored.
-  h.ui.editor = '';
-  await h.run('tickets');
-  assert.deepEqual(h.log.slice(-2), [['flow', `Spec: ${issue(9)}`, 'nextTurn'], ['send', '/skill:to-tickets']]);
-  await h.end(ghRun([issue(10), issue(11), issue(12)]));
-  assert.equal(h.state().spec, issue(9));
-  assert.equal(h.state().tickets.map(u => u.split('/').at(-1)).join(), '10,11,12');
-
-  h.ui.editor = '';
-  await h.run('implement start with the API');
+  // The URLs given to implement are the spec, then the tickets; the task carries over.
+  await h.run(`implement ${issue(9)} ${issue(10)} ${issue(11)} ${issue(12)} start with the API`);
   assert.deepEqual(h.log.slice(-4), [['model', 'claude-code/claude-opus-5-5'], ['thinking', 'high'],
     ['flow', `Spec: ${issue(9)}\nTickets: ${issue(10)} ${issue(11)} ${issue(12)}`, 'nextTurn'],
     ['send', '/skill:implement-spec start with the API']]);
@@ -146,7 +130,9 @@ test('the created config holds $schema and the default phases; schema keys match
   ext.default({ on() {}, registerCommand() {} });
   const created = JSON.parse(readFileSync(join(dir, 'extensions', 'flow.json'), 'utf8'));
   assert.equal(created.$schema, ext.SCHEMA_URL);
-  assert.deepEqual(Object.keys(created.phases), ['grill', 'spec', 'tickets', 'implement', 'review', 'bug']);
+  assert.deepEqual(Object.keys(created.phases), ['grill', 'spec', 'implement', 'review', 'bug']);
+  const schemaKeys = Object.keys(JSON.parse(readFileSync(new URL('../schemas/flow.schema.json', import.meta.url), 'utf8')).$defs.phase.properties);
+  for (const phase of Object.values(created.phases)) for (const key of Object.keys(phase)) assert.ok(schemaKeys.includes(key), key);
   const schema = JSON.parse(readFileSync(new URL('../schemas/flow.schema.json', import.meta.url), 'utf8'));
   assert.equal(schema.$id, ext.SCHEMA_URL);
   assert.deepEqual(Object.keys(schema.properties).sort(), [...Object.keys(ext.DEFAULTS), '$schema'].sort());

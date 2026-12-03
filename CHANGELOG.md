@@ -4,6 +4,10 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+### Changed
+
+- pi-flow: `/flow tickets` and issue capture are removed; pass the spec URL to `/flow implement`.
+
 ## [0.1.35] - 2026-12-03
 
 ### Added

@@ -27,7 +27,7 @@
       "properties": {
         "prompt": {
           "type": "string",
-          "description": "What the phase sends. A leading /skill:name or /command plus the text you typed after the phase name (and pasted images) form your own message; the rest, with placeholders filled, follows as a separate `flow` message, or starts the turn alone when you typed nothing. Placeholders: {args} (marks your text as required; it is never copied into the instructions), {task}, {spec}, {tickets} (\"Tickets: <urls>\"), {context} (task, spec, tickets and previous session as lines). Append ? to make one optional, e.g. {spec?}; a line like \"Spec: {spec?}\" is dropped when empty. When a required placeholder is empty nothing is sent and /flow <phase> goes back in the editor."
+          "description": "What the phase sends. A leading /skill:name or /command plus the text you typed after the phase name (and pasted images) form your own message; the rest, with placeholders filled, follows as a separate `flow` message, or starts the turn alone when you typed nothing. Placeholders: {args} (marks your text as required; it is never copied into the instructions), {task}, {spec} and {tickets} (\"Tickets: <urls>\"; both come from the URLs given to /flow implement), {context} (task, spec, tickets and previous session as lines). Append ? to make one optional, e.g. {spec?}; a line like \"Spec: {spec?}\" is dropped when empty. When a required placeholder is empty nothing is sent and /flow <phase> goes back in the editor."
         },
         "newSession": {
           "type": "boolean",
@@ -54,17 +54,6 @@
             "max"
           ],
           "description": "Thinking level to set. Unset keeps the current level."
-        },
-        "capture": {
-          "enum": [
-            "spec",
-            "tickets"
-          ],
-          "description": "After the run, record the issues it created with gh issue create (from that command's output, not prose). spec: the first is the spec, the rest are tickets. tickets: all are added to the tickets."
-        },
-        "next": {
-          "type": "string",
-          "description": "Command put in the editor after a capture, e.g. /flow implement."
         }
       }
     }

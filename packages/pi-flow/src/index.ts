@@ -8,11 +8,8 @@
 // instructions), {task}, {spec}, {tickets}, {context}; {name?} is optional. When a required one is
 // empty, nothing is sent and `/flow <phase> ` goes back in the editor.
 // Flow state ({task, spec, previousSession}) is a custom session entry, copied into each new
-// session, so a task URL is pasted once. A phase with `capture` records the issues its run created
-// with `gh issue create` (read from that command's output, never from prose): for "spec" the first
-// is the spec and the rest are tickets; for "tickets" all are tickets. `next` then goes in the editor.
-// to-spec and to-tickets ask the user first, so capture stays armed across runs (footer status)
-// until a run creates issues or another /flow phase starts.
+// session, so a task URL is pasted once. The spec URL is given by hand: `/flow implement <spec-url>`.
+// Nothing is read back from a run: which issue is the spec cannot be told from the agent's output.
 // A model that is missing, unauthenticated or unset (for a new session) stops the phase: no guessing.
 // The model switch happens in the new session's session_start: the old `pi` is stale by then,
 // so the request is handed over on globalThis.
@@ -31,14 +28,11 @@ const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "ma
 const ENTRY = "flow";
 const MESSAGE = "flow";
 const PENDING = Symbol.for("pi-flow.pending");
-const ISSUE_URL = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/\d+/g;
-const ISSUE_CREATE = /\bgh\s+issue\s+create\b/;
 const URL_RE = /https?:\/\/\S+/;
 
 type Thinking = typeof THINKING_LEVELS[number];
 export type Phase = {
   newSession?: boolean; start?: boolean; model?: string; thinking?: Thinking; prompt: string;
-  capture?: "spec" | "tickets"; next?: string;
 };
 export type FlowState = { task?: string; spec?: string; tickets?: string[]; previousSession?: string };
 type Model = NonNullable<ExtensionContext["model"]>;
@@ -50,8 +44,8 @@ type Pending = { model: Model; thinking?: Thinking; failed?: string };
 export const DEFAULTS: { phases: Record<string, Phase> } = {
   phases: {
     grill: { newSession: true, start: true, thinking: "high", prompt: "/skill:grill-with-docs {args}" },
-    spec: { newSession: false, prompt: "/skill:to-spec {args?}", capture: "spec", next: "/flow implement" },
-    tickets: { newSession: false, prompt: "/skill:to-tickets {args?}\nSpec: {spec?}", capture: "tickets", next: "/flow implement" },
+    // Which skills write the spec and its tickets is the user's choice: set it in flow.json.
+    spec: { newSession: false, prompt: "/skill:to-spec {args?}" },
     implement: { newSession: true, thinking: "high", prompt: "/skill:implement-spec {args?}\nSpec: {spec}\n{tickets?}" },
     review: {
       newSession: true,
@@ -97,8 +91,6 @@ export function readPhases(): Record<string, Phase> {
       model: typeof raw.model === "string" && raw.model.includes("/") ? raw.model : undefined,
       thinking: THINKING_LEVELS.includes(raw.thinking) ? raw.thinking : undefined,
       prompt: raw.prompt,
-      capture: raw.capture === "spec" || raw.capture === "tickets" ? raw.capture : undefined,
-      next: typeof raw.next === "string" ? raw.next : undefined,
     };
   }
   return phases;
@@ -134,23 +126,6 @@ export function contextLines(state: FlowState): string {
     state.tickets?.length && `Tickets: ${state.tickets.join(" ")}`,
     state.previousSession && `Previous session (read it for the original request or report): ${state.previousSession}`,
   ].filter(Boolean).join("\n");
-}
-
-/** Issue URLs printed by `gh issue create` tool calls of a run, in creation order. */
-export function createdIssues(messages: readonly any[]): string[] {
-  const creates = new Set<string>();
-  const urls: string[] = [];
-  for (const message of messages) {
-    if (message?.role === "assistant") {
-      for (const part of message.content ?? []) {
-        if (part?.type === "toolCall" && ISSUE_CREATE.test(JSON.stringify(part.arguments ?? {}))) creates.add(part.id);
-      }
-    } else if (message?.role === "toolResult" && creates.has(message.toolCallId) && !message.isError) {
-      const output = (message.content ?? []).map((p: any) => p?.text ?? "").join("\n");
-      for (const [url] of output.matchAll(ISSUE_URL)) if (!urls.includes(url)) urls.push(url);
-    }
-  }
-  return urls;
 }
 
 /** The phase's model, or why the phase must stop. */
@@ -195,7 +170,6 @@ function readState(ctx: ExtensionContext): FlowState {
 
 export default function (pi: ExtensionAPI) {
   ensureConfig();
-  let capturing: Phase | undefined;
 
   // Runs in the new session's extension instance, whose `pi` is live.
   pi.on("session_start", async (event, ctx) => {
@@ -203,24 +177,6 @@ export default function (pi: ExtensionAPI) {
     if (event.reason !== "new" || !pending) return;
     if (!(await pi.setModel(pending.model))) pending.failed = `pi-flow: could not switch to ${pending.model.provider}/${pending.model.id}.`;
     else if (pending.thinking) pi.setThinkingLevel(pending.thinking);
-  });
-
-  pi.on("agent_end", async (event, ctx) => {
-    const phase = capturing;
-    if (!phase) return;
-    const issues = createdIssues(event.messages);
-    if (!issues.length) return;
-    capturing = undefined;
-    ctx.ui.setStatus("flow", undefined);
-    const state = readState(ctx);
-    const [first, ...rest] = issues;
-    const spec = phase.capture === "spec" ? first : state.spec;
-    const created = phase.capture === "spec" ? rest : issues;
-    const tickets = [...(state.tickets ?? []), ...created.filter((url) => !(state.tickets ?? []).includes(url))];
-    pi.appendEntry(ENTRY, { ...state, spec, tickets });
-    if (phase.next && !ctx.ui.getEditorText().trim()) ctx.ui.setEditorText(phase.next);
-    const summary = [phase.capture === "spec" && `spec ${spec}`, created.length && `${created.length} ticket(s)`].filter(Boolean).join(", ");
-    ctx.ui.notify(`pi-flow: saved ${summary}.${phase.next ? ` Press Enter to run ${phase.next}.` : ""}`, "info");
   });
 
   async function run(name: string, phase: Phase, args: string, ctx: ExtensionCommandContext) {
@@ -255,13 +211,10 @@ export default function (pi: ExtensionAPI) {
       if (model && !(await pi.setModel(model))) return ctx.ui.notify(`pi-flow: could not switch to ${phase.model}.`, "error");
       if (phase.thinking) pi.setThinkingLevel(phase.thinking);
       pi.appendEntry(ENTRY, state);
-      capturing = phase.capture ? phase : undefined;
-      ctx.ui.setStatus("flow", capturing && `flow: waiting for the ${phase.capture} issue(s)`);
       await send(pi as unknown as Sender, user, instructions, attachments);
       return;
     }
 
-    capturing = undefined;
     const pending: Pending = { model: model!, thinking: phase.thinking };
     (globalThis as any)[PENDING] = pending;
     const result = await ctx.newSession({
@@ -281,7 +234,7 @@ export default function (pi: ExtensionAPI) {
   }
 
   pi.registerCommand("flow", {
-    description: "Run a workflow phase: grill, spec, tickets, implement, review, bug",
+    description: "Run a workflow phase: grill, spec, implement, review, bug",
     getArgumentCompletions: (prefix: string) => {
       if (prefix.includes(" ")) return null;
       const items = Object.entries(readPhases()).filter(([name]) => name.startsWith(prefix))
