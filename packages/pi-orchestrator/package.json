@@ -39,7 +39,7 @@
     "typebox": "*"
   },
   "dependencies": {
-    "@saifymatteo/pi-kit": "^0.1.0",
+    "@saifymatteo/pi-kit": "^0.1.1",
     "jsonc-parser": "^3.3.1"
   },
   "scripts": {
