@@ -6,6 +6,9 @@ Release notes are recorded from 0.1.3 onward.
 
 ### Added
 
+- `/session-rename now` titles the session from the latest prompt, replacing a manual name.
+- `/session-rename settings` edits `trigger` and `timeoutSeconds`; it is also listed in `/pi-extensions`.
+- `trigger`: `first` (default) titles once from the first prompt; `latest` checks every prompt and retitles on a new topic.
 - `timeoutSeconds` (default 60) sets the time limit for each model. A model that times out now falls through to the next one; before, one 60-second deadline covered all models, so a hung first model skipped every fallback.
 
 ### Changed

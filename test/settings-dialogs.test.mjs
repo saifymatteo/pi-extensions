@@ -20,6 +20,7 @@ const DIALOGS = [
   { pkg: 'pi-zvec', command: 'zvec', file: 'zvec.json', jsonOnly: [] },
   { pkg: 'pi-9router', command: '9router', file: '9router.json', jsonOnly: [], globalOnly: true },
   { pkg: 'pi-vision', command: 'vision', file: 'vision-toolkit.json', jsonOnly: [], globalOnly: true },
+  { pkg: 'pi-session-rename', command: 'session-rename', file: 'session-rename.json', jsonOnly: [], globalOnly: true },
 ];
 
 function simpleKeys(schema) {

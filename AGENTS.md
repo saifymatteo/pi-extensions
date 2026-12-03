@@ -52,7 +52,7 @@ Every package whose JSON config has simple fields exposes them in a `/<command> 
 - Fields: one exported `SETTINGS_FIELDS`-style list per package, with each description adapted from the schema. Set `requiresReload` on fields read only at startup; the save notice then says to `/reload`.
 - Tests: `test/settings-dialogs.test.mjs` drives each standalone dialog with real keys and asserts every simple schema property has a row. Packages with their own runner (pi-x-ide, pi-orchestrator, pi-atelier) carry the same two assertions in their tests. Adding a simple schema property without a row fails those tests.
 
-Current dialogs: `/ide settings`, `/codegraph settings`, `/zvec settings`, `/9router settings`, `/vision settings`, `/orchestrator settings`, pi-atelier Settings → Advanced…. pi-agent-ask keeps its own list at `/ask settings`. No dialog: pi-session-rename (only model chains and a deprecated key), pi-decisions and pi-tts (`service-models.json` is a provider list).
+Current dialogs: `/ide settings`, `/codegraph settings`, `/zvec settings`, `/9router settings`, `/vision settings`, `/session-rename settings`, `/orchestrator settings`, pi-atelier Settings → Advanced…. pi-agent-ask keeps its own list at `/ask settings`. No dialog: pi-decisions and pi-tts (`service-models.json` is a provider list).
 
 ## Agent skills
 

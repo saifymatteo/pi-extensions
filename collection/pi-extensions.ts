@@ -30,6 +30,7 @@ export const SETTINGS_COMMANDS: ReadonlyArray<{ pkg: string; command: string; ar
 	{ pkg: "pi-zvec", command: "zvec", args: "settings" },
 	{ pkg: "pi-9router", command: "9router", args: "settings" },
 	{ pkg: "pi-vision", command: "vision", args: "settings" },
+	{ pkg: "pi-session-rename", command: "session-rename", args: "settings" },
 ];
 
 function configPath(): string {

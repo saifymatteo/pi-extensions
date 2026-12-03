@@ -4,7 +4,7 @@
 
 *After the first prompt, the session gets a generated title. It appears in the footer and in the terminal tab title.*
 
-Automatically title main interactive sessions from the first submitted prompt and optionally mirror the name to a Herdr tab. Manual names take precedence. When every model fails, the first prompt itself becomes the title, so later prompts never retitle the session.
+Automatically title main interactive sessions from the first submitted prompt and optionally mirror the name to a Herdr tab. Manual names take precedence. By default the title comes from the first prompt; set `trigger` to `latest` to retitle whenever the topic changes. When every model fails, the prompt itself becomes the title.
 
 ## Running locally
 
@@ -18,11 +18,16 @@ pi -e ./packages/pi-session-rename
 
 ## Commands and shortcuts
 
-No slash commands or shortcuts are registered. Submit a real prompt (including `/skill:name args`) in a main TUI session to trigger generation. Existing generated or manual names suppress further requests.
+Submit a real prompt (including `/skill:name args`) in a main TUI session to trigger generation.
+
+- `/session-rename now`: title the session from the latest prompt. This replaces a manual name and gives naming back to the extension.
+- `/session-rename settings`: edit `trigger` and `timeoutSeconds` in the global file.
+
+With `trigger: "first"` (default), an existing title or a manual name stops further requests. With `trigger: "latest"`, every prompt asks the model whether the topic changed and retitles if so (one request per prompt); a manual name still stops it.
 
 ## Settings and storage
 
-Reads `<agent-dir>/extensions/session-rename.json` on each request, where `<agent-dir>` is `PI_CODING_AGENT_DIR` or `~/.pi/agent`. Expected keys: `model` and optional `fallbackModels`, each entry `{"provider", "id", "thinking"?, "baseUrl"?}` (the pi-blackhole model shape). `thinking` is off/minimal/low/medium/high/xhigh/max, default `low`. An entry with `baseUrl` is called directly over the OpenAI Chat Completions API with the `auth.json` credential for its provider (`key`, else `access`; none means keyless), so providers registered by other extensions (e.g. 9router) work without those extensions loaded; `thinking` is sent as `reasoning_effort` capped at `high`. Other entries go through Pi's model registry. Entries are tried in order: when a reply fails (an error, a timeout, cut off by the token limit, or not title JSON), the next entry is asked. `timeoutSeconds` (default 60) is the limit for each entry. When all fail, one warning appears and the first prompt becomes the title. With thinking on, a request may use up to 4,096 output tokens so reasoning models have room to finish. Legacy `"provider/model-id"` strings, `fallbacks`, and a top-level `thinking` default still load. A missing file is created once with only the `$schema` line. That line points editors at `schemas/session-rename.schema.json` and is ignored at runtime.
+Reads `<agent-dir>/extensions/session-rename.json` on each request, where `<agent-dir>` is `PI_CODING_AGENT_DIR` or `~/.pi/agent`. Expected keys: `model` and optional `fallbackModels`, each entry `{"provider", "id", "thinking"?, "baseUrl"?}` (the pi-blackhole model shape). `thinking` is off/minimal/low/medium/high/xhigh/max, default `low`. An entry with `baseUrl` is called directly over the OpenAI Chat Completions API with the `auth.json` credential for its provider (`key`, else `access`; none means keyless), so providers registered by other extensions (e.g. 9router) work without those extensions loaded; `thinking` is sent as `reasoning_effort` capped at `high`. Other entries go through Pi's model registry. Entries are tried in order: when a reply fails (an error, a timeout, cut off by the token limit, or not title JSON), the next entry is asked. `timeoutSeconds` (default 60) is the limit for each entry. When all fail, one warning appears and, if the session has no title yet, the prompt becomes the title. With thinking on, a request may use up to 4,096 output tokens so reasoning models have room to finish. Legacy `"provider/model-id"` strings, `fallbacks`, and a top-level `thinking` default still load. A missing file is created once with only the `$schema` line. That line points editors at `schemas/session-rename.schema.json` and is ignored at runtime.
 
 ```json
 {

@@ -1,6 +1,9 @@
-// Titles main TUI sessions from the first submitted prompt, like Claude Code. Once a
-// title exists no further requests are made (free-tier rate limits). Requests always use
-// the first prompt; when every model fails, that prompt itself becomes the title.
+// Titles main TUI sessions from a submitted prompt, like Claude Code. `trigger` picks the
+// prompt: "first" (default) titles once from the first prompt and then makes no further
+// requests (free-tier rate limits); "latest" asks on every prompt and retitles on a new topic.
+// When every model fails and no title exists yet, the prompt itself becomes the title.
+// `/session-rename now` titles from the latest prompt, replacing even a manual name;
+// `/session-rename settings` edits `trigger` and `timeoutSeconds`.
 // Models: `model`, then `fallbackModels`, in <agent-dir>/extensions/session-rename.json; no
 // implicit default. A failed reply (error, cut off, not title JSON) tries the next one. Each entry is
 // {"provider", "id", "thinking"?, "baseUrl"?}. `thinking` is off, minimal, low, medium,
@@ -54,7 +57,18 @@ export function ensureConfig(): void {
 type Thinking = typeof THINKING_LEVELS[number];
 
 type ModelEntry = { provider: string; id: string; thinking: Thinking; baseUrl?: string };
-type TitleConfig = { models: ModelEntry[]; timeoutMs: number };
+const TRIGGERS = ["first", "latest"] as const;
+type Trigger = typeof TRIGGERS[number];
+type TitleConfig = { models: ModelEntry[]; timeoutMs: number; trigger: Trigger };
+type Prompt = { label: string; prompt: string };
+
+/** `/session-rename settings` fields; model chains stay JSON-only. Exported for tests. */
+export const SETTINGS_FIELDS = [
+  { key: "trigger", label: "Trigger", type: "enum", options: TRIGGERS, default: "first",
+    description: "first: title once from the first prompt. latest: check every prompt and retitle when the topic changes." },
+  { key: "timeoutSeconds", label: "Timeout (s)", type: "number", min: 1, default: DEFAULT_TIMEOUT_SECONDS,
+    description: "Seconds each model may take before the next model is tried." },
+] as const;
 
 const text = (v: unknown) => typeof v === "string" && v.trim() ? v.trim() : undefined;
 
@@ -81,7 +95,8 @@ export function readConfig(): TitleConfig {
     const baseUrl = text(raw.baseUrl)?.replace(/\/+$/, "");
     return [{ provider, id, thinking: THINKING_LEVELS.includes(raw.thinking) ? raw.thinking : fallback, ...(baseUrl ? { baseUrl } : {}) }];
   });
-  return { models, timeoutMs };
+  const trigger: Trigger = TRIGGERS.includes(config?.trigger) ? config.trigger : "first";
+  return { models, timeoutMs, trigger };
 }
 
 type TitleResult = { stopReason: string; errorMessage?: string; content: { type: string; text?: string }[] };
@@ -200,6 +215,21 @@ function lastSessionInfoName(sessionFile: string): string | undefined {
   }
 }
 
+// Display text of a stored session entry when it is a user message, else "".
+function userMessageText(e: any): string {
+  const msg = e?.message;
+  if (e?.type !== "message" || msg?.role !== "user") return "";
+  const raw = (Array.isArray(msg.content) ? msg.content : [])
+    .filter((c: any) => c?.type === "text")
+    .map((c: any) => c.text)
+    .join(" ");
+  // /skill:name args is stored expanded; show the args, not the SKILL.md body.
+  const skill = raw.match(/^<skill name="([^"]+)" location="[^"]+">\n[\s\S]*?\n<\/skill>(?:\n\n([\s\S]+))?$/);
+  return (skill ? skill[2] || `skill ${skill[1]}` : raw)
+    .replace(/[\x00-\x1f\x7f]/g, " ")
+    .trim();
+}
+
 // Mirrors pi's /resume selector: first user message text, else "(no messages)".
 // Reads the session file directly — sessionManager isn't populated yet at session_start.
 function firstUserMessage(sessionFile: string | undefined): string {
@@ -213,17 +243,7 @@ function firstUserMessage(sessionFile: string | undefined): string {
       } catch {
         continue;
       }
-      const msg = e.message;
-      if (e.type !== "message" || msg?.role !== "user") continue;
-      const raw = (Array.isArray(msg.content) ? msg.content : [])
-        .filter((c: any) => c?.type === "text")
-        .map((c: any) => c.text)
-        .join(" ");
-      // /skill:name args is stored expanded; show the args, not the SKILL.md body.
-      const skill = raw.match(/^<skill name="([^"]+)" location="[^"]+">\n[\s\S]*?\n<\/skill>(?:\n\n([\s\S]+))?$/);
-      const text = (skill ? skill[2] || `skill ${skill[1]}` : raw)
-        .replace(/[\x00-\x1f\x7f]/g, " ")
-        .trim();
+      const text = userMessageText(e);
       if (text) return text;
     }
   } catch {
@@ -286,8 +306,8 @@ export default function (pi: ExtensionAPI) {
   // Inherited generated title awaiting its one regeneration.
   let forkPending = false;
   let titleWarning = false;
-  // The prompt every title request uses until a title exists, so a retry never titles a later prompt.
-  let firstPrompt: { label: string; prompt: string } | undefined;
+  // With trigger "first", every request uses this prompt, so a retry never titles a later one.
+  let firstPrompt: Prompt | undefined;
   let request: AbortController | undefined;
   let generation = 0;
 
@@ -344,9 +364,14 @@ export default function (pi: ExtensionAPI) {
     }
   };
 
-  const generateTitle = async (ctx: ExtensionContext, first: { label: string; prompt: string }, version: number) => {
+  // `manual` (from /session-rename now) replaces any name, manual or generated, with a fresh title.
+  const generateTitle = async (ctx: ExtensionContext, source: Prompt, version: number, manual = false) => {
     const name = pi.getSessionName();
-    if (!rootSession || manualName || (generatedName && !forkPending) || version !== generation) return;
+    if (!rootSession || version !== generation) return;
+    const { models, timeoutMs, trigger } = readConfig();
+    if (!manual && (manualName || (generatedName && !forkPending && trigger === "first"))) return;
+    // A manual rename starts from no title, so the model always proposes a new one.
+    const fresh = manual || forkPending || !generatedName;
     // Aborted only by cancelTitle; each model also gets its own timeout below.
     const controller = new AbortController();
     request = controller;
@@ -355,22 +380,24 @@ export default function (pi: ExtensionAPI) {
       // Persist ownership before setting the name: its event has no origin field.
       pi.appendEntry(TITLE_STATE, { name: title });
       generatedName = title;
+      manualName = false;
       forkPending = false;
       pi.setSessionName(title);
       applyName(title);
     };
-    // Every model failed: warn once, then title the session with the first prompt itself.
+    // Every model failed: warn (once per session unless manual). Without a title yet, or on
+    // a manual request, the prompt itself becomes the title; an existing title stays.
     const fallBack = (reason: string) => {
-      if (!titleWarning) {
+      const usePrompt = fresh;
+      if (manual || !titleWarning) {
         titleWarning = true;
-        ctx.ui.notify(`session-rename: automatic title unavailable (${redact(reason)}); titled from the first prompt. Check ${CONFIG_FILE}.`, "warning");
+        ctx.ui.notify(`session-rename: automatic title unavailable (${redact(reason)})${usePrompt ? "; titled from the prompt" : ""}. Check ${CONFIG_FILE}.`, "warning");
       }
-      const title = cleanTitle(first.label);
-      if (title) setTitle(mark(title));
+      const title = cleanTitle(source.label);
+      if (usePrompt && title) setTitle(mark(title));
     };
     try {
-      const { models, timeoutMs } = readConfig();
-      const userText = `Current title: ${forkPending ? "(none)" : generatedName ?? "(none)"}\n\nMessage:\n${first.prompt}`;
+      const userText = `Current title: ${fresh ? "(none)" : generatedName}\n\nMessage:\n${source.prompt}`;
       const failures: string[] = [];
       let topic: { isNewTopic: boolean; title: string } | undefined;
       let spec = "";
@@ -419,19 +446,20 @@ export default function (pi: ExtensionAPI) {
         failures.push(`${spec}: ${reason}`);
       }
       // Check invalidation before touching a potentially replaced session context.
-      if (!live() || manualName || pi.getSessionName() !== name) return;
+      if (!live() || (manualName && !manual) || pi.getSessionName() !== name) return;
       if (!topic) {
         fallBack(!models.length ? "no model configured"
           : failures.length ? failures.join("; ")
           : `no configured model has credentials: ${models.map(e => `${e.provider}/${e.id}`).join(", ")}`);
         return;
       }
-      if (generatedName && !forkPending && !topic.isNewTopic) return;
+      if (!fresh && !topic.isNewTopic) return;
       const clean = cleanTitle(topic.title);
       if (!clean) { fallBack(`${spec}: empty title`); return; }
       const title = mark(clean);
-      if (title === generatedName && !forkPending) return;
+      if (title === generatedName && !forkPending && !manual) return;
       setTitle(title);
+      if (manual) ctx.ui.notify(`session-rename: ${title}`, "info");
     } catch (error) {
       if (live()) fallBack(typeof (error as any)?.message === "string" ? (error as any).message : String(error));
     } finally {
@@ -535,8 +563,8 @@ export default function (pi: ExtensionAPI) {
     watchSessionFile(ctx.sessionManager.getSessionFile());
   });
 
-  // Until a title exists, every real prompt retries the title from the first prompt; a fresh
-  // session's tab shows that prompt meanwhile.
+  // Every real prompt may request a title (see generateTitle for when); a fresh session's tab
+  // shows the first prompt meanwhile.
   pi.on("input", async (event, ctx) => {
     cancelTitle();
     if (!rootSession) return;
@@ -551,8 +579,39 @@ export default function (pi: ExtensionAPI) {
       firstPromptDone = true;
       applyName(mark(label));
     }
-    firstPrompt ??= { label, prompt: prompt.slice(0, 4_000) };
-    void generateTitle(ctx, firstPrompt, generation).catch(() => {});
+    const current = { label, prompt: prompt.slice(0, 4_000) };
+    firstPrompt ??= current;
+    const source = readConfig().trigger === "latest" ? current : firstPrompt;
+    void generateTitle(ctx, source, generation).catch(() => {});
+  });
+
+  pi.registerCommand("session-rename", {
+    description: "Session title: /session-rename now retitles from the latest prompt; /session-rename settings",
+    getArgumentCompletions: (prefix: string) => [
+      { value: "now", label: "now", description: "Title the session from the latest prompt" },
+      { value: "settings", label: "settings", description: "Edit trigger and timeout" },
+    ].filter(item => item.value.startsWith(prefix)),
+    handler: async (args: string, ctx: ExtensionContext) => {
+      const sub = args.trim();
+      if (sub === "settings") {
+        const { jsonFileScope, openSettingsDialog } = await import("./settings-dialog.ts");
+        await openSettingsDialog(ctx, {
+          title: "Session rename settings",
+          scopes: [jsonFileScope("global", CONFIG_FILE, SCHEMA_URL)],
+          fields: [...SETTINGS_FIELDS],
+          footnote: `model and fallbackModels stay JSON-only in ${CONFIG_FILE}.`,
+        });
+        return;
+      }
+      if (sub !== "now") { ctx.ui.notify("Usage: /session-rename now | settings", "warning"); return; }
+      if (!rootSession) { ctx.ui.notify("session-rename: only main interactive sessions are titled.", "warning"); return; }
+      const branch = ctx.sessionManager.getBranch();
+      let label = "";
+      for (let i = branch.length - 1; i >= 0 && !label; i--) label = userMessageText(branch[i]);
+      if (!label) { ctx.ui.notify("session-rename: no prompt to title from yet.", "warning"); return; }
+      cancelTitle();
+      await generateTitle(ctx, { label, prompt: label.slice(0, 4_000) }, generation, true);
+    },
   });
 
   pi.on("session_info_changed", async (event, ctx) => {

@@ -35,7 +35,7 @@ test('model entries with baseUrl are called directly with the auth.json key, and
   let titled, failed;
   const done = new Promise((r, j) => { titled = r; failed = j; });
   extension.default({
-    on: (event, fn) => { handlers[event] = fn; },
+    on: (event, fn) => { handlers[event] = fn; }, registerCommand() {},
     getSessionName: () => name,
     setSessionName: n => { name = n; titled(); },
     appendEntry: () => {},
@@ -74,7 +74,7 @@ test('herdr tab sync runs in the background, in order, and shutdown waits for th
     'node:os': { ...os, homedir: () => home },
   }, { process: { ...process, env: { HERDR_ENV: '1', HERDR_TAB_ID: 't1', PI_CODING_AGENT_DIR: join(home, 'agent') } } });
   const handlers = {};
-  extension.default({ on: (e, fn) => { handlers[e] = fn; }, getSessionName: () => undefined, setSessionName: () => {}, appendEntry: () => {} });
+  extension.default({ on: (e, fn) => { handlers[e] = fn; }, registerCommand() {}, getSessionName: () => undefined, setSessionName: () => {}, appendEntry: () => {} });
   const ctx = { mode: 'tui', ui: { notify: () => {} }, modelRegistry: {},
     sessionManager: { getHeader: () => ({}), getBranch: () => [], getSessionFile: () => undefined } };
   const started = await Promise.race([handlers.session_start({}, ctx).then(() => 'returned'), new Promise(r => setTimeout(() => r('blocked'), 500))]);
@@ -161,7 +161,7 @@ test('a hung model times out per entry and falls through; when all fail the firs
   let titled;
   const done = new Promise(r => { titled = r; });
   extension.default({
-    on: (event, fn) => { handlers[event] = fn; },
+    on: (event, fn) => { handlers[event] = fn; }, registerCommand() {},
     getSessionName: () => name,
     setSessionName: n => { name = n; titled(); },
     appendEntry: () => {},
@@ -179,4 +179,66 @@ test('a hung model times out per entry and falls through; when all fail the firs
   await handlers.input({ text: 'something else entirely' }, ctx);
   assert.equal(calls.length, 2);
   assert.equal(name, 'the login page throws');
+});
+
+test('trigger "latest" retitles on a new topic; /session-rename now titles from the latest prompt over a manual name', async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const dir = mkdtempSync(join(tmpdir(), 'pi-rename-latest-'));
+  mkdirSync(join(dir, 'extensions'));
+  writeFileSync(join(dir, 'extensions', 'session-rename.json'), JSON.stringify({
+    trigger: 'latest', model: { provider: 'r', id: 'm', baseUrl: 'https://router.invalid/v1' },
+  }));
+  // The model titles each message with its text; "same:" prompts are not a new topic.
+  const asked = [];
+  const fetch = async (_url, init) => {
+    const user = JSON.parse(init.body).messages[1].content;
+    asked.push(user);
+    const message = user.split('Message:\n')[1];
+    const reply = { isNewTopic: !message.startsWith('same:'), title: message };
+    return { ok: true, json: async () => ({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(reply) } }] }) };
+  };
+  const extension = loadExtension(new URL('../src/index.ts', import.meta.url), {}, {
+    process: { ...process, env: { PI_CODING_AGENT_DIR: dir } }, fetch,
+  });
+  const handlers = {};
+  const commands = {};
+  let name;
+  const branch = [];
+  extension.default({
+    on: (event, fn) => { handlers[event] = fn; },
+    registerCommand: (n, cmd) => { commands[n] = cmd; },
+    getSessionName: () => name,
+    setSessionName: n => { name = n; },
+    appendEntry: () => {},
+  });
+  const ctx = { mode: 'tui', ui: { notify: () => {} }, modelRegistry: {},
+    sessionManager: { getHeader: () => ({}), getBranch: () => branch, getSessionFile: () => undefined } };
+  const settle = () => new Promise(r => setTimeout(r, 20));
+  const prompt = async text => {
+    branch.push({ type: 'message', message: { role: 'user', content: [{ type: 'text', text }] } });
+    await handlers.input({ text }, ctx);
+    await settle();
+  };
+  await handlers.session_start({}, ctx);
+  await prompt('fix login');
+  assert.equal(name, 'fix login');
+  await prompt('same: still login');
+  assert.equal(name, 'fix login');
+  assert.match(asked[1], /Current title: fix login/);
+  await prompt('deploy docs');
+  assert.equal(name, 'deploy docs');
+  // A manual name stops automatic titles, but /session-rename now replaces it.
+  name = 'my name';
+  await handlers.session_info_changed({ name }, ctx);
+  await prompt('another topic');
+  assert.equal(name, 'my name');
+  const before = asked.length;
+  await commands['session-rename'].handler('now', ctx);
+  assert.equal(name, 'another topic');
+  assert.match(asked[before], /Current title: \(none\)/);
+  // Naming is automatic again after the manual trigger.
+  await prompt('brand new thing');
+  assert.equal(name, 'brand new thing');
 });

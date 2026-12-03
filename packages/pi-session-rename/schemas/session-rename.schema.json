@@ -25,6 +25,11 @@
       "items": { "$ref": "#/$defs/modelEntry" },
       "deprecated": true
     },
+    "trigger": {
+      "enum": ["first", "latest"],
+      "description": "first: title once from the first prompt. latest: check every prompt and retitle when the topic changes (one request per prompt).",
+      "default": "first"
+    },
     "timeoutSeconds": {
       "type": "number",
       "minimum": 1,
