@@ -129,3 +129,37 @@ test('consecutive tool-only assistant messages still share one card', t => {
   assert.match(h.render('first'), /Ran 2 commands/);
   assert.equal(h.render('second'), '');
 });
+
+test('top-level rows follow call order: skills, failures and presented images', t => {
+  const hooks = {};
+  const branch = [];
+  let resolver;
+  const extension = loadExtension(new URL('../src/index.ts', import.meta.url), {
+    '@earendil-works/pi-coding-agent': { AssistantMessageComponent: class { updateContent() {} }, ToolExecutionComponent: class {}, keyHint: (_key, label) => `Ctrl+O ${label}` },
+    '@earendil-works/pi-tui': tui,
+  }, { setInterval: () => 1, clearInterval: () => {} });
+  extension.default({ on: (name, handler) => { hooks[name] = handler; }, registerToolRenderer: fn => { resolver = fn; }, getSettings: () => ({}) });
+  hooks.session_start({}, { sessionManager: { getSessionId: () => 'order', getLeafId: () => branch.at(-1)?.id, getBranch: () => branch } });
+  t.after(() => hooks.session_shutdown?.());
+  const calls = [
+    ['s1', 'read', { path: '/skills/alpha/SKILL.md' }, 'skill text', false],
+    ['b1', 'bash', { command: 'false' }, 'exit 1: boom', true],
+    ['p1', 'present', { path: '/tmp/shot.png' }, 'Shown to the user: /tmp/shot.png', false],
+    ['s2', 'read', { path: '/skills/beta/SKILL.md' }, 'skill text', false],
+  ];
+  branch.push({ type: 'message', id: '0', message: user('go') });
+  branch.push({ type: 'message', id: '1', message: assistant(calls.map(([id, name, args]) => ({ type: 'toolCall', id, name, arguments: args }))) });
+  const own = { renderResult: () => new tui.Text('IMAGE BODY', 0, 0) };
+  const ctx = (id, isError) => ({ toolCallId: id, [Symbol.for('compact-tools.tuiContext')]: true, expanded: false, isPartial: false, isError, executionStarted: true, invalidate() {} });
+  for (const [id, name, args, text, isError] of calls) {
+    const r = resolver(name, () => name === 'present' ? own : undefined);
+    r.renderCall(args, theme, ctx(id, isError));
+    r.renderResult({ content: [{ type: 'text', text }], details: {} }, { isPartial: false, expanded: false }, theme, ctx(id, isError));
+  }
+  const card = resolver('read', () => undefined).renderCall(calls[0][2], theme, ctx('s1', false)).render(90).join('\n');
+  const at = pattern => card.search(pattern);
+  assert.ok(at(/Skills: alpha/) < at(/bash: exit 1: boom/), card);
+  assert.ok(at(/bash: exit 1: boom/) < at(/present: \/tmp\/shot\.png/), card);
+  assert.ok(at(/IMAGE BODY/) < at(/Skills: beta/), card);
+  assert.match(card, /Ran 1 command, showed 1 image/);
+});

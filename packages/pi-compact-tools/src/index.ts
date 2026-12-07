@@ -4,8 +4,9 @@
 // ctrl+o (app.tools.expand) still expands/collapses everything. Child rows show
 // tool-kind icons and explicit status; calls running for 1s stay visible even
 // when the parent is folded. Custom renderers keep their styling and chips.
-// Cards have no background fill. Parent-aligned Skills and failure rows follow
-// the children and remain visible when folded. Running rows sit last at the same
+// Cards have no background fill. Parent-aligned Skills, failure and presented
+// image rows (TOP_LEVEL_RESULTS) follow the children in call order and remain
+// visible when folded. Running rows sit last at the same
 // inset, with five live output lines; their full view opens independently.
 // Image results have independent disclosure rows alongside tools, not nested
 // inside tool output; parent folds
@@ -421,8 +422,12 @@ type SkillCall = { name?: string; arguments?: RenderArgs; args?: string };
 type SkillResult = { nestedCalls?: { calls?: SkillCall[] }; details?: unknown };
 type Block = { type: string; text?: string; thinking?: string; id?: string; name?: string; arguments?: RenderArgs };
 type Msg = SkillResult & { role: string; content?: unknown; toolCallId?: string; toolName?: string };
-type GroupCall = { id: string; name: string; skill?: boolean; images?: number; hasText?: boolean };
-type Group = { head: string; calls: GroupCall[]; members: string[]; skills: string[] };
+// skills: skill names this call loaded, itself (a SKILL.md read) or nested (codemode).
+type GroupCall = { id: string; name: string; skill?: boolean; skills: string[]; images?: number; hasText?: boolean };
+type Group = { head: string; calls: GroupCall[]; members: string[] };
+
+// Tools whose successful result is a top-level row of the card, visible when folded.
+const TOP_LEVEL_RESULTS = new Set(["present"]);
 
 function imageBlocks(content: unknown): ImageBlock[] {
 	return Array.isArray(content) ? content.filter((block): block is ImageBlock =>
@@ -465,9 +470,9 @@ function buildGroups(messages: Msg[]): { groupOf: Map<string, Group>; last?: Gro
 		if (m.role === "toolResult") {
 			const group = m.toolCallId ? groupOf.get(m.toolCallId) : undefined;
 			if (group) {
-				group.skills.push(...nestedSkills(m, m.toolName));
 				const call = group.calls.find((call) => call.id === m.toolCallId);
 				if (call) {
+					call.skills.push(...nestedSkills(m, m.toolName));
 					call.images = imageBlocks(m.content).length;
 					call.hasText = Array.isArray(m.content) && m.content.some((block) => block?.type === "text" && block.text?.trim());
 				}
@@ -481,10 +486,9 @@ function buildGroups(messages: Msg[]): { groupOf: Map<string, Group>; last?: Gro
 		for (const c of m.content as Block[]) {
 			if (c.type === "text" && c.text?.trim()) current = undefined;
 			if (c.type !== "toolCall" || !c.id || groupOf.has(c.id)) continue;
-			current ??= { head: c.id, calls: [], members: [], skills: [] };
+			current ??= { head: c.id, calls: [], members: [] };
 			const skill = skillName(c.name, c.arguments);
-			if (skill) current.skills.push(skill);
-			current.calls.push({ id: c.id, name: c.name ?? "tool", skill: !!skill });
+			current.calls.push({ id: c.id, name: c.name ?? "tool", skill: !!skill, skills: skill ? [skill] : [] });
 			current.members.push(c.id);
 			groupOf.set(c.id, current);
 			last = current;
@@ -509,7 +513,7 @@ const GROUP_LABELS: Record<string, [string, string, string]> = {
 };
 const OTHER_LABEL: [string, string, string] = ["called", "tool", "tools"];
 
-function summarize(names: string[], images = 0): string {
+function summarize(names: string[], images = 0, shown = 0): string {
 	const counts = new Map<string, { label: [string, string, string]; n: number }>();
 	for (const name of names) {
 		const label = GROUP_LABELS[name] ?? OTHER_LABEL;
@@ -518,6 +522,7 @@ function summarize(names: string[], images = 0): string {
 	}
 	const parts = [...counts.values()].map(({ label: [verb, one, many], n }) => `${verb} ${n} ${n === 1 ? one : many}`);
 	if (images) parts.push(`viewed ${images} ${images === 1 ? "image" : "images"}`);
+	if (shown) parts.push(`showed ${shown} ${shown === 1 ? "image" : "images"}`);
 	const text = parts.join(", ");
 	return text.charAt(0).toUpperCase() + text.slice(1);
 }
@@ -698,8 +703,10 @@ export default function (pi: ExtensionAPI) {
 		isPartial?: boolean; isError?: boolean; skills?: string[]; nativeExpanded?: boolean; open?: boolean; canExpand?: boolean;
 		executionStarted?: boolean; revealed?: boolean; timer?: ReturnType<typeof setTimeout>;
 		makeResult?: () => CallComponent; resultDirty?: boolean; images?: ImageState[]; showImages?: boolean;
-		args?: RenderArgs; toolName?: string; hasText?: boolean; customResult?: boolean };
+		args?: RenderArgs; toolName?: string; hasText?: boolean; customResult?: boolean;
+		skillRow?: Text; topRow?: CallComponent; topOpen?: boolean };
 	const rows = new Map<string, Row>();
+	const skillLabels = new WeakMap<Text, string>();
 	const pendingHeads = new Set<string>();
 	// nf-fa-hourglass_*
 	const activityFrames = ["\uf251", "\uf252", "\uf253"];
@@ -863,14 +870,16 @@ export default function (pi: ExtensionAPI) {
 	function groupLine(group: Group, theme: RenderTheme, context: RenderContext): string {
 		const names: string[] = [];
 		let images = 0;
+		let shown = 0;
 		for (const call of group.calls) {
 			const state = rows.get(call.id);
+			if (state && isTopLevel(state)) { shown++; continue; }
 			const count = state?.images?.length ?? call.images ?? 0;
 			images += count;
 			if (!call.skill && (!count || (call.name !== "read" && ((state?.hasText ?? call.hasText) || state?.customResult)))) names.push(call.name);
 		}
 		// nf-fa-caret_down and nf-fa-caret_right
-		let text = theme.fg("warning", theme.bold(`${openHeads.has(group.head) ? "\uf0d7" : "\uf0da"} ${summarize(names, images) || "Skill instructions"}`));
+		let text = theme.fg("warning", theme.bold(`${openHeads.has(group.head) ? "\uf0d7" : "\uf0da"} ${summarize(names, images, shown) || "Skill instructions"}`));
 		if (running && group === groups().active) {
 			const thought = latestThought(live);
 			// nf-md-thought_bubble_outline
@@ -911,6 +920,34 @@ export default function (pi: ExtensionAPI) {
 		// (custom chips, wrapped commands and bg-bash's outer badge resolver).
 		invalidators.get(id)?.();
 		refreshHead(groups().groupOf.get(id), id);
+	}
+
+	function isTopLevel(state: Row): boolean {
+		return TOP_LEVEL_RESULTS.has(state.toolName ?? "") && !state.isPartial && !state.isError;
+	}
+
+	// A top-level result: a header that folds it (open by default), then the
+	// tool's own result component. Pointer-only; Ctrl+O leaves it as it is.
+	function topRow(id: string, theme: RenderTheme): CallComponent {
+		const state = rowState(id);
+		state.topOpen ??= true;
+		return state.topRow ??= disclosure({
+			render(width) {
+				const path = typeof state.args?.path === "string" ? shortenPath(state.args.path) : state.toolName ?? "tool";
+				const lines = [truncateToWidth(theme.fg("warning", theme.bold(state.topOpen ? "\uf0d7" : "\uf0da")) + " "
+					+ theme.fg("accent", theme.bold(`${state.toolName}: `)) + theme.fg("dim", path), width, "…")];
+				if (state.topOpen) {
+					if (state.resultDirty && state.makeResult) { state.result = state.makeResult(); state.resultDirty = false; }
+					lines.push(...(state.result?.render(width) ?? []));
+				}
+				return lines;
+			},
+			invalidate: () => state.result?.invalidate(),
+		}, () => {
+			state.topOpen = !state.topOpen;
+			invalidators.get(id)?.();
+			refreshHead(groups().groupOf.get(id), id);
+		});
 	}
 
 	function isRunning(state: Row): boolean {
@@ -1009,11 +1046,9 @@ export default function (pi: ExtensionAPI) {
 			else openHeads.add(id);
 			invalidators.get(id)?.();
 		});
-		const skills = new Text("", 0, 0);
 		let summaryText: string | undefined;
-		let skillsText: string | undefined;
 		const frame = card(() => {
-			const group = groups().groupOf.get(id) ?? { head: id, calls: [{ id, name: toolName }], members: [id], skills: [] };
+			const group = groups().groupOf.get(id) ?? { head: id, calls: [{ id, name: toolName, skills: [] }], members: [id] };
 			const expanded = openHeads.has(group.head);
 			const text = groupLine(group, theme, context);
 			if (text !== summaryText) {
@@ -1024,7 +1059,8 @@ export default function (pi: ExtensionAPI) {
 			const liveSections: CallComponent[][] = [];
 			for (const member of group.members) {
 				const state = rows.get(member);
-				if (!state || (!expanded && !(isRunning(state) && state.revealed))) continue;
+				// A top-level result replaces its child row.
+				if (!state || isTopLevel(state) || (!expanded && !(isRunning(state) && state.revealed))) continue;
 				const active = isRunning(state);
 				const target = active ? liveSections : sections;
 				const showImages = (state.images?.length ?? 0) > 0 && state.showImages !== false && pi.getSettings().terminal?.showImages !== false;
@@ -1054,21 +1090,33 @@ export default function (pi: ExtensionAPI) {
 				}
 				if (expanded && showImages) for (const image of state.images ?? []) if (image.view) target.push([image.view]);
 			}
-			const names = [...new Set([...group.skills, ...group.members.flatMap((member) => rows.get(member)?.skills ?? [])])];
-			if (names.length) {
+			// Top-level rows stay visible when folded, in call order: skills (adjacent
+			// loads share one row), top-level results and failures.
+			const seen = new Set<string>();
+			let skillRun: { row: Text; names: string[] } | undefined;
+			const flushSkills = () => {
+				if (!skillRun) return;
 				// nf-oct-light_bulb and nf-oct-dot_fill
-				const label = theme.fg("warning", theme.bold("\uf400")) + " " + theme.fg("accent", theme.bold("Skills: ")) + names.map((name) => theme.fg("accent", name)).join(theme.fg("dim", " \ueb8a "));
-				if (label !== skillsText) {
-					skills.setText(label);
-					skillsText = label;
-				}
-				sections.push([skills]);
-			}
+				const label = theme.fg("warning", theme.bold("\uf400")) + " " + theme.fg("accent", theme.bold("Skills: ")) + skillRun.names.map((name) => theme.fg("accent", name)).join(theme.fg("dim", " \ueb8a "));
+				if (skillLabels.get(skillRun.row) !== label) { skillRun.row.setText(label); skillLabels.set(skillRun.row, label); }
+				skillRun = undefined;
+			};
 			for (const member of group.members) {
-				const state = rows.get(member);
+				const state = rowState(member);
+				const call = group.calls.find((call) => call.id === member);
+				const names = [...(call?.skills ?? []), ...(state.skills ?? [])].filter((name) => !seen.has(name) && !!seen.add(name));
+				if (names.length) {
+					if (skillRun) skillRun.names.push(...names);
+					else {
+						skillRun = { row: state.skillRow ??= new Text("", 0, 0), names };
+						sections.push([skillRun.row]);
+					}
+				}
+				if (isTopLevel(state)) { flushSkills(); sections.push([topRow(member, theme)]); }
 				// An explicitly opened child's output already contains its error.
-				if (state?.error && !(state.open && expanded)) sections.push([state.error]);
+				if (state.error && !(state.open && expanded)) { flushSkills(); sections.push([state.error]); }
 			}
+			flushSkills();
 			sections.push(...liveSections);
 			return sections;
 		}, theme, context.outputPad ?? 1);
@@ -1083,7 +1131,7 @@ export default function (pi: ExtensionAPI) {
 					const section = frame.sectionAt(event.y);
 					const owner = section && groups().groupOf.get(id)?.members.find((member) => {
 						const state = rows.get(member);
-						return !!state && section.content.some((c) => c === state.summary || c === state.resultView || c === state.error ||
+						return !!state && section.content.some((c) => c === state.summary || c === state.resultView || c === state.error || c === state.topRow ||
 							state.images?.some((image) => image.view === c));
 					});
 					// Screen row of the hovered call's section, so the badge can sit on it.
@@ -1096,13 +1144,13 @@ export default function (pi: ExtensionAPI) {
 				if (retired) return;
 				frame.invalidate();
 				summary.invalidate();
-				skills.invalidate();
 				const group = groups().groupOf.get(id);
 				for (const member of group?.members ?? [id]) {
 					rows.get(member)?.call?.invalidate();
 					rows.get(member)?.result?.invalidate();
 					for (const image of rows.get(member)?.images ?? []) image.view?.invalidate();
 					rows.get(member)?.error?.invalidate();
+					rows.get(member)?.skillRow?.invalidate();
 				}
 			},
 		};

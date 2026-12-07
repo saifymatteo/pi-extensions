@@ -4,6 +4,10 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+### Changed
+
+- Skills, failures and presented images (pi-present) are top-level rows in call order, so you can see when each one happened. Adjacent skill loads share one Skills row.
+
 ## [0.1.8] - 2026-12-02
 
 ### Changed
