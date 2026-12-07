@@ -4,6 +4,8 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+## [0.1.36] - 2026-12-07
+
 ### Added
 
 - pi-present: new `present` tool shows the user a local image inline; the image stays out of the agent context.

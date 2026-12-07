@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-07
+
 ### Changed
 
 - `/flow grill` tells the agent that the phase ends at a confirmed plan, so it waits for the next phase before it builds.
