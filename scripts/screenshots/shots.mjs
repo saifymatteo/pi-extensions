@@ -353,6 +353,26 @@ export const SHOTS = {
     const snap = await run({ extensions: ['pi-bg-bash', 'pi-wait'], cols: 92, rows: 50, turns }, s => prompt(s, 'build in the background, then deploy once it is done', 'ready to deploy', 900));
     return { panels: [solo(rows(snap, { from: /build in the background/, to: /ready to deploy/ }), { highlight: [/^\s*wait\b/] })] };
   },
+  'pi-present': async () => {
+    // A full card: a skill run, a failed command, two presented images.
+    const turns = [
+      { tools: [
+        { name: 'read', args: { path: 'skills/tdd/SKILL.md' } },
+        { name: 'read', args: { path: 'skills/diagnosing-bugs/SKILL.md' } },
+        { name: 'bash', args: { command: 'sh test/signup.sh' } },
+        { name: 'present', args: { path: 'before.png' } },
+        { name: 'read', args: { path: 'skills/pr/SKILL.md' } },
+        { name: 'present', args: { path: 'after.png' } },
+      ] },
+      { text: 'Above: the signup form before and after the fix.' },
+    ];
+    const files = { 'acme-api/before.png': readFileSync(BUG_PNG), 'acme-api/after.png': readFileSync(join(HERE, 'assets', 'fixed.png')),
+      'acme-api/test/signup.sh': "echo 'FAIL signup: expected 201, got 500' >&2; exit 1\n" };
+    for (const n of ['tdd', 'diagnosing-bugs', 'pr']) files[`acme-api/skills/${n}/SKILL.md`] = `# ${n}\n`;
+    const snap = await run({ extensions: ['pi-compact-tools', 'pi-present'], cols: 92, rows: 80, turns, env: KITTY, files }, s => prompt(s, 'show me signup before and after', 'before and after the fix', 900));
+    return { panels: [solo(rows(snap, { from: /show me signup before and after/, to: /before and after the fix/ }))],
+      caption: 'Two presented images inside a pi-compact-tools card, in call order with skills and a failure. The agent receives one line per image.' };
+  },
   'pi-atelier': async () => {
     const turns = [
       { tools: [{ name: 'read', args: { path: 'src/router.ts' } }] },

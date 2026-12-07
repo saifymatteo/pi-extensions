@@ -29,6 +29,8 @@ const MAIN = [
   { tools: [{ name: 'write', args: { path: '~/.pi/agent/settings.json', content: '{ "defaultModel": "gpt-5" }\n' } }] },
   { text: "I can't write to the Pi config root — please change the default model yourself." },
   { text: 'The form shows a **500** from `POST /users`: the `+` in `sam+test@acme.dev` trips the email validator.' },
+  { tools: [{ name: 'present', args: { path: 'shots/signup-fixed.png' } }] },
+  { text: 'Above is the form after the fix: the account is created.' },
 ];
 let m = 0;
 const turns = req => /starts a new topic/.test(allText(req))
@@ -53,6 +55,7 @@ async function ask(s, text, until, hold = 1800) {
 const files = {
   'agent/state/claude-usage.json': { fiveHour: { pct: 42, resetsAt: Date.now() + 133 * 60e3 }, sevenDay: { pct: 78, resetsAt: Date.now() + 76 * 3600e3 }, rejected: false, overage: false },
   'agent/extensions/session-rename.json': { model: { provider: 'claude-code', id: 'demo-model', thinking: 'off' } },
+  'acme-api/shots/signup-fixed.png': readFileSync(join(HERE, 'assets', 'fixed.png')),
   'acme-api/package.json': JSON.stringify({ name: 'acme-api', scripts: { test: "sleep 5 && echo '✔ 42 tests passed' && echo 'coverage 91%'" } }, null, 2),
 };
 const s = await session({
@@ -71,7 +74,7 @@ try {
   await s.waitFor(/Zvec: (indexed|synced)/, 90000); await s.waitFor(/CodeGraph: synced/, 30000); await s.waitFor('Claude 5h', 10000); await sleep(500);
   const timer = setInterval(() => sample(s), TICK);
   try {
-    scene(s, 'Loaded: all 24 extensions from @saifymatteo/pi-extensions'); await sleep(2500);
+    scene(s, 'Loaded: all 32 extensions from @saifymatteo/pi-extensions'); await sleep(2500);
     scene(s, 'pi-claude-usage · pi-codegraph · pi-zvec  —  footer status'); await sleep(2500);
     scene(s, 'pi-zvec · pi-codegraph · pi-compact-tools · pi-bg-bash · pi-session-rename');
     await ask(s, 'where is the port set? run the tests in the background too', '91% coverage', 2500);
@@ -85,6 +88,8 @@ try {
     scene(s, 'pi-clipboard-image · pi-user-image-previews  —  Alt+V pastes a screenshot');
     s.key(KEY.altV); await s.waitFor('Image #1 attached'); await sleep(900);
     await ask(s, 'why does signup fail?', 'email validator', 2500);
+    scene(s, 'pi-present  —  the agent shows you an image without reading it');
+    await ask(s, 'show me the form after the fix', 'account is created', 3000);
     scene(s, 'pi-session-finder  —  /session-global searches every project');
     await s.type('/session-global', 45); await sleep(300); s.key(KEY.enter); await s.waitFor('Find session'); await sleep(1000);
     for (const ch of 'rate') { s.key(ch); await sleep(160); } await sleep(1000); s.key(KEY.down); await sleep(1200); dumpScreen(s);

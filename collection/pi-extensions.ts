@@ -13,7 +13,7 @@ const SCHEMA_URL = "https://raw.githubusercontent.com/saifymatteo/pi-extensions/
 const PACKAGES: string[] = [
 	"pi-9router", "pi-agent-ask", "pi-atelier", "pi-bg-bash", "pi-cell-actions", "pi-claude-usage", "pi-clipboard-image",
 	"pi-codeblock-borders", "pi-codegraph", "pi-compact-tools", "pi-decisions", "pi-draft", "pi-flow", "pi-load-pi-dotenv",
-	"pi-model-go", "pi-orchestrator", "pi-prestart-working", "pi-root-guard", "pi-session-finder", "pi-session-id",
+	"pi-model-go", "pi-orchestrator", "pi-prestart-working", "pi-present", "pi-root-guard", "pi-session-finder", "pi-session-id",
 	"pi-session-nav", "pi-session-rename", "pi-session-retention", "pi-skill-usage-log", "pi-tool-usage-log", "pi-tts",
 	"pi-user-image-previews", "pi-vision", "pi-wait", "pi-x-ide", "pi-zvec",
 ];

@@ -79,6 +79,7 @@ Each directory under `packages/` is an independently loadable, independently pub
 | [pi-user-image-previews](packages/pi-user-image-previews) | Collapsible inline previews for newly submitted attachments | <a href="packages/pi-user-image-previews"><img src="packages/pi-user-image-previews/screenshot.png" width="280" alt="pi-user-image-previews screenshot"></a> |
 | [pi-claude-usage](packages/pi-claude-usage) | Show Claude 5h/7d subscription usage in the footer | <a href="packages/pi-claude-usage"><img src="packages/pi-claude-usage/screenshot.png" width="280" alt="pi-claude-usage screenshot"></a> |
 | [pi-prestart-working](packages/pi-prestart-working) | Labelled "Working" spinner while `before_agent_start` hooks run | <a href="packages/pi-prestart-working"><img src="packages/pi-prestart-working/screenshot.png" width="280" alt="pi-prestart-working screenshot"></a> |
+| [pi-present](packages/pi-present) | Show the user a local image inline, kept out of the agent context | <a href="packages/pi-present"><img src="packages/pi-present/screenshot.png" width="280" alt="pi-present screenshot"></a> |
 
 ### Tools and service adapters
 

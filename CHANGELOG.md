@@ -4,6 +4,10 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+### Added
+
+- pi-present: new `present` tool shows the user a local image inline; the image stays out of the agent context.
+
 ### Changed
 
 - pi-compact-tools: skills, failures and presented images are top-level rows in call order; a presented image stays visible when the card is folded.

@@ -52,6 +52,9 @@
       "directory": "pi-prestart-working"
     },
     {
+      "directory": "pi-present"
+    },
+    {
       "directory": "pi-root-guard"
     },
     {

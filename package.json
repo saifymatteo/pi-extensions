@@ -54,6 +54,7 @@
 			"./collection/pi-model-go.ts",
 			"./collection/pi-orchestrator.ts",
 			"./collection/pi-prestart-working.ts",
+			"./collection/pi-present.ts",
 			"./collection/pi-root-guard.ts",
 			"./collection/pi-session-finder.ts",
 			"./collection/pi-session-id.ts",

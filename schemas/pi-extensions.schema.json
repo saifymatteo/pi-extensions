@@ -33,6 +33,7 @@
           "pi-model-go",
           "pi-orchestrator",
           "pi-prestart-working",
+          "pi-present",
           "pi-root-guard",
           "pi-session-finder",
           "pi-session-id",
