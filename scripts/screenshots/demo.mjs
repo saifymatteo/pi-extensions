@@ -54,6 +54,8 @@ async function ask(s, text, until, hold = 1800) {
 
 const files = {
   'agent/state/claude-usage.json': { fiveHour: { pct: 42, resetsAt: Date.now() + 133 * 60e3 }, sevenDay: { pct: 78, resetsAt: Date.now() + 76 * 3600e3 }, rejected: false, overage: false },
+  // The scenes drive the main agent's own tools; an engaged orchestrator would keep only delegate.
+  'agent/extensions/orchestrator.jsonc': { enabled: false },
   'agent/extensions/session-rename.json': { model: { provider: 'claude-code', id: 'demo-model', thinking: 'off' } },
   'acme-api/shots/signup-fixed.png': readFileSync(join(HERE, 'assets', 'fixed.png')),
   'acme-api/package.json': JSON.stringify({ name: 'acme-api', scripts: { test: "sleep 5 && echo '✔ 42 tests passed' && echo 'coverage 91%'" } }, null, 2),
