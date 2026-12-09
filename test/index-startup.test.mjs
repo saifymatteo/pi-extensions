@@ -288,7 +288,7 @@ test('zvec: Windows discovery is asynchronous, cached, and preserves shell metac
   const queries = h.calls.filter(call => call.args.includes('--rg'));
   assert.equal(queries.length, 2);
   assert.ok(queries.every(call => call.command === h.entry));
-  assert.ok(queries.every(call => JSON.stringify(call.args) === JSON.stringify(['--rg', '-n', '-e', 'a|b'])));
+  assert.ok(queries.every(call => JSON.stringify(call.args) === JSON.stringify(['--rg', '-n', '-m', '5', '-e', 'a|b'])));
   await h.shutdown();
 });
 

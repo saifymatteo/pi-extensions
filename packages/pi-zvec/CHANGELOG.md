@@ -4,6 +4,16 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+### Fixed
+
+- `zvec_search` exact mode no longer ignores `limit`: it caps matches per file (default 5). One unbounded call had returned about 2 MB.
+- Results are capped at 24,000 characters, and each line at 400, so minified files cannot flood the context.
+
+### Changed
+
+- When the root index leaves out separately indexed sub-projects, the result names them and says to pass `path`.
+- The tool guidance now says to search by meaning before grep or reading files.
+
 ## [0.3.2] - 2026-12-03
 
 ### Changed

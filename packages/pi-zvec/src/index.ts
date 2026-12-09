@@ -61,6 +61,7 @@ import { appendFileSync, existsSync, realpathSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import * as path from "node:path";
+import { capOutput, nestedIndexes, nestedIndexHint } from "@saifymatteo/pi-kit/index-tools";
 
 const INSTALL_HINT = "zg CLI not found on PATH. Install: npm i -g @zvec/zvec-grep";
 
@@ -68,6 +69,10 @@ const STATUS_KEY = "zvec";
 const CLI_CHECK_TIMEOUT_MS = 10_000;
 const RETRY_DELAYS_MS = [5_000, 15_000, 30_000];
 const SEARCH_TIMEOUT_MS = 120_000;
+// One search result stays well under a tenth of a 200k-token window.
+const MAX_OUTPUT_CHARS = 24_000;
+// Exact mode: matches per file when the caller gives no limit.
+const DEFAULT_EXACT_PER_FILE = 5;
 const SYNC_TIMEOUT_MS = 30 * 60_000; // incremental index can still be large on first catch-up
 const INIT_TIMEOUT_MS = 30 * 60_000; // first index downloads the embedding model
 const STATUS_TIMEOUT_MS = 30_000;
@@ -311,7 +316,8 @@ export function buildSearchArgs(p: SearchParams): string[] {
 	const mode: SearchMode = p.mode ?? "auto";
 	if (mode === "exact") {
 		// Managed ripgrep: no index and no embedding model required.
-		const args = ["--rg", "-n", "-e", p.query];
+		const perFile = typeof p.limit === "number" && p.limit > 0 ? p.limit : DEFAULT_EXACT_PER_FILE;
+		const args = ["--rg", "-n", "-m", String(perFile), "-e", p.query];
 		for (const g of p.globs ?? []) args.push("-g", g);
 		for (const t of p.fileTypes ?? []) args.push("-t", t);
 		return args;
@@ -512,7 +518,8 @@ export default function zvec(pi: ExtensionAPI) {
 		promptSnippet:
 			"Exact, ranked, and semantic workspace search (mode: auto|hybrid|fts|vector|exact)",
 		promptGuidelines: [
-			"Use zvec_search when the wording or location is unknown (semantic/hybrid), to rank known terms (fts), or for an exact literal or regex (mode:'exact').",
+			"Use zvec_search before grep/find or reading files when the wording or location is unknown: mode 'auto' finds code by meaning (\"where is the guest checkout validated\"). For a known literal, plain rg through bash is fine.",
+			"In a monorepo, pass path=<sub-project> when the root index excludes it; the result says so.",
 			"The workspace index auto-builds and auto-syncs; /zvec init forces a rebuild. mode:'exact' runs without the index.",
 		],
 		parameters: Type.Object({
@@ -541,7 +548,7 @@ export default function zvec(pi: ExtensionAPI) {
 				Type.Array(Type.String(), { description: "Include/exclude path globs (prefix ! to exclude)" }),
 			),
 			fileTypes: Type.Optional(Type.Array(Type.String(), { description: "File-type filters, e.g. ['ts']" })),
-			limit: Type.Optional(Type.Integer({ description: "Maximum results per group" })),
+			limit: Type.Optional(Type.Integer({ description: "Maximum results per group; in exact mode, matches per file (default 5)" })),
 		}),
 		execute: async (_toolCallId, params, signal, _onUpdate, ctx) => {
 			const lifecycle = runtimeAbort.signal;
@@ -596,7 +603,8 @@ export default function zvec(pi: ExtensionAPI) {
 				}
 				return textResult(failOut);
 			}
-			return textResult(out);
+			const hint = params.path ? "" : nestedIndexHint(nestedIndexes(root, ".zvec-grep"), "zvec_search");
+			return textResult(capOutput(out, MAX_OUTPUT_CHARS) + hint);
 		},
 	});
 

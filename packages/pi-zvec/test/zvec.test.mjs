@@ -5,9 +5,9 @@ import { loadExtension } from '../../../test/load-extension.mjs';
 const Type = new Proxy({}, { get: () => () => ({}) });
 const mod = loadExtension(fileURLToPath(new URL('../src/index.ts', import.meta.url)), { typebox: { Type } });
 
-test('exact search preserves regex and glob arguments without index flags', () => {
-  assert.equal(JSON.stringify(mod.buildSearchArgs({ query: 'a|b', mode: 'exact', globs: ['!vendor/**'], fileTypes: ['ts'], limit: 9 })), JSON.stringify(['--rg', '-n', '-e', 'a|b', '-g', '!vendor/**', '-t', 'ts']));
-  assert.equal(mod.buildSearchArgs({ query: '-word', mode: 'exact' }).join('|'), '--rg|-n|-e|-word');
+test('exact search preserves regex and glob arguments and caps matches per file', () => {
+  assert.equal(JSON.stringify(mod.buildSearchArgs({ query: 'a|b', mode: 'exact', globs: ['!vendor/**'], fileTypes: ['ts'], limit: 9 })), JSON.stringify(['--rg', '-n', '-m', '9', '-e', 'a|b', '-g', '!vendor/**', '-t', 'ts']));
+  assert.equal(mod.buildSearchArgs({ query: '-word', mode: 'exact' }).join('|'), '--rg|-n|-m|5|-e|-word');
 });
 
 test('indexed search uses explicit query routes without legacy subcommands', () => {
