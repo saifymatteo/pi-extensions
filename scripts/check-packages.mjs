@@ -108,6 +108,10 @@ for (const { directory } of inventory.extensions) {
     }
     count++;
   }
+  // The collection loads every package's source, so it must install their runtime dependencies too.
+  for (const [dep, range] of Object.entries(pkg.dependencies ?? {})) {
+    assert.equal(manifest.dependencies?.[dep], range, `root: the collection bundles ${directory}, so list ${dep}@${range} in its dependencies`);
+  }
   for (const path of files(packageRoot)) {
     const name = path.split(/[\\/]/).at(-1);
     assert.ok(!['auth.json', 'coding-agent.json', '.env'].includes(name), `${directory}: personal file included`);
