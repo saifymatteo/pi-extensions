@@ -14,7 +14,7 @@ const PACKAGES: string[] = [
 	"pi-9router", "pi-agent-ask", "pi-atelier", "pi-bg-bash", "pi-cell-actions", "pi-claude-usage", "pi-clipboard-image",
 	"pi-codeblock-borders", "pi-codegraph", "pi-compact-tools", "pi-decisions", "pi-draft", "pi-flow", "pi-load-pi-dotenv",
 	"pi-model-go", "pi-orchestrator", "pi-prestart-working", "pi-present", "pi-root-guard", "pi-session-finder", "pi-session-id",
-	"pi-session-nav", "pi-session-rename", "pi-session-retention", "pi-skill-usage-log", "pi-tool-usage-log", "pi-tts",
+	"pi-session-nav", "pi-session-rename", "pi-session-retention", "pi-skill-usage-log", "pi-stamp", "pi-tool-usage-log", "pi-tts",
 	"pi-user-image-previews", "pi-vision", "pi-wait", "pi-x-ide", "pi-zvec",
 ];
 
@@ -31,6 +31,7 @@ export const SETTINGS_COMMANDS: ReadonlyArray<{ pkg: string; command: string; ar
 	{ pkg: "pi-9router", command: "9router", args: "settings" },
 	{ pkg: "pi-vision", command: "vision", args: "settings" },
 	{ pkg: "pi-session-rename", command: "session-rename", args: "settings" },
+	{ pkg: "pi-stamp", command: "stamp", args: "settings" },
 ];
 
 function configPath(): string {

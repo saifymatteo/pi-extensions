@@ -67,6 +67,7 @@
 			"./collection/pi-session-rename.ts",
 			"./collection/pi-session-retention.ts",
 			"./collection/pi-skill-usage-log.ts",
+			"./collection/pi-stamp.ts",
 			"./collection/pi-tool-usage-log.ts",
 			"./collection/pi-tts.ts",
 			"./collection/pi-user-image-previews.ts",

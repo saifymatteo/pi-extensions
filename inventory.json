@@ -76,6 +76,9 @@
       "directory": "pi-skill-usage-log"
     },
     {
+      "directory": "pi-stamp"
+    },
+    {
       "directory": "pi-tool-usage-log"
     },
     {

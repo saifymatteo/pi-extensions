@@ -4,6 +4,10 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+### Added
+
+- pi-stamp: dim, right-aligned rows with the time you sent each prompt and the time its reply finished, plus the total time. `/stamp settings` picks a 24h or 12h clock.
+
 ## [0.1.39] - 2026-12-09
 
 ### Fixed

@@ -21,6 +21,7 @@ const DIALOGS = [
   { pkg: 'pi-9router', command: '9router', file: '9router.json', jsonOnly: [], globalOnly: true },
   { pkg: 'pi-vision', command: 'vision', file: 'vision-toolkit.json', jsonOnly: [], globalOnly: true },
   { pkg: 'pi-session-rename', command: 'session-rename', file: 'session-rename.json', jsonOnly: [], globalOnly: true },
+  { pkg: 'pi-stamp', command: 'stamp', file: 'stamp.json', jsonOnly: [], globalOnly: true },
 ];
 
 function simpleKeys(schema) {
@@ -62,7 +63,7 @@ for (const { pkg, command, file, jsonOnly, globalOnly } of DIALOGS) {
     const commands = {};
     const extension = load(pkg, agentDir);
     await extension.default({
-      registerTool() {}, registerCommand: (name, cmd) => { commands[name] = cmd; }, registerShortcut() {}, on() {},
+      registerTool() {}, registerCommand: (name, cmd) => { commands[name] = cmd; }, registerShortcut() {}, registerEntryRenderer() {}, on() {},
       registerProvider() {}, unregisterProvider() {}, exec: async () => ({ code: 1, stdout: '', stderr: '' }),
     });
     const notes = [];

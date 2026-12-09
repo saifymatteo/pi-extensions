@@ -501,6 +501,17 @@ export const SHOTS = {
     return { panels: [solo(rows(snap, { from: /list three planets/, to: /add the rest/ }), { highlight: [/copy markdown/] })],
       caption: 'Hovering ⋯ on a table opens its menu: copy as Markdown, TSV or CSV. The hovered button drops its box.' };
   },
+  'pi-stamp': async () => {
+    const go = s => prompt(s, 'what does the health route return?', /plain-text ok/);
+    const turns = [
+      { tools: [{ name: 'bash', args: { command: 'grep -n health src/router.ts' } }], delay: 600 },
+      { tools: [{ name: 'bash', args: { command: 'sed -n 4,6p src/router.ts' } }], delay: 600 },
+      { text: 'It returns `200` with a plain-text ok body.', delay: 600 },
+    ];
+    const withExt = await run({ extensions: ['pi-stamp'], cols: 84, rows: 34, turns }, async s => { await go(s); await s.settle(600); });
+    return { panels: [after('pi-stamp', rows(withExt, { from: /what does the health/, to: /\d\d:\d\d:\d\d · / }))],
+      caption: 'When the prompt was sent, then when the final reply finished and the total time, tool calls included.' };
+  },
   'pi-codeblock-borders': async () => {
     const reply = [
       'Add a health route:',

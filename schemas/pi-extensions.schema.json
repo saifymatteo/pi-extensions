@@ -41,6 +41,7 @@
           "pi-session-rename",
           "pi-session-retention",
           "pi-skill-usage-log",
+          "pi-stamp",
           "pi-tool-usage-log",
           "pi-tts",
           "pi-user-image-previews",

@@ -1,0 +1,44 @@
+{
+  "name": "@saifymatteo/pi-stamp",
+  "version": "0.1.0",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "keywords": [
+    "pi-package",
+    "pi-extension"
+  ],
+  "files": [
+    "src",
+    "schemas",
+    "README.md",
+    "CHANGELOG.md",
+    "NOTICE.md",
+    "LICENSE"
+  ],
+  "pi": {
+    "image": "https://raw.githubusercontent.com/saifymatteo/pi-extensions/main/packages/pi-stamp/screenshot.png",
+    "extensions": [
+      "./src/index.ts"
+    ]
+  },
+  "dependencies": {
+    "@saifymatteo/pi-kit": "^0.1.2"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "description": "Right-aligned prompt and reply times in the Pi transcript, with the total time.",
+  "publishConfig": {
+    "access": "public"
+  },
+  "homepage": "https://github.com/saifymatteo/pi-extensions/tree/main/packages/pi-stamp#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/saifymatteo/pi-extensions.git",
+    "directory": "packages/pi-stamp"
+  }
+}

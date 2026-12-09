@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/saifymatteo/pi-extensions/main/packages/pi-stamp/schemas/stamp.schema.json",
+  "title": "pi-stamp config",
+  "description": "<agent-dir>/extensions/stamp.json, read at session start and after /stamp settings saves.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Editor JSON Schema reference; not a runtime setting."
+    },
+    "clock": {
+      "enum": ["24h", "12h"],
+      "description": "24h shows 14:32:08; 12h shows 2:32:08 PM.",
+      "default": "24h"
+    },
+    "showDuration": {
+      "type": "boolean",
+      "description": "Show the total time from the prompt to the final reply on the finish row.",
+      "default": true
+    }
+  }
+}
