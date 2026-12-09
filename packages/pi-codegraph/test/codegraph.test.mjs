@@ -18,6 +18,8 @@ test('explore delegates query and source limit to CLI without session-start side
   assert.equal(calls.length, 2);
   assert.equal(calls[1].args.slice(-5).join('|'), 'findCaller|-p|fixture-project|--max-files|3');
   assert.equal(calls[1].options.timeout, 120000);
+  await tool.execute('test', { query: 'findCaller', path: 'fixture-project' }, undefined, undefined, { cwd: 'unused' });
+  assert.equal(calls.at(-1).args.slice(-2).join('|'), '--max-files|3', 'explore defaults to 3 files');
 });
 
 test('schema properties match the default config keys plus $schema', async () => {

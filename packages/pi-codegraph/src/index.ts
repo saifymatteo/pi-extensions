@@ -58,6 +58,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import * as path from "node:path";
+import { capOutput, nestedIndexes, nestedIndexHint } from "@saifymatteo/pi-kit/index-tools";
 
 const INSTALL_HINT =
 	"codegraph CLI not found on PATH. Install: npm i -g @colbymchenry/codegraph";
@@ -66,6 +67,9 @@ const STATUS_KEY = "codegraph";
 const CLI_CHECK_TIMEOUT_MS = 10_000;
 const RETRY_DELAYS_MS = [5_000, 15_000, 30_000];
 const EXPLORE_TIMEOUT_MS = 120_000;
+// Without --max-files, explore returns ~25k chars; 3 files keeps ~11k.
+const DEFAULT_MAX_FILES = 3;
+const MAX_OUTPUT_CHARS = 24_000;
 const SYNC_TIMEOUT_MS = 5 * 60_000; // matches /codegraph sync
 const INIT_TIMEOUT_MS = 30 * 60_000; // matches /codegraph init
 const STATUS_TIMEOUT_MS = 30_000;
@@ -349,7 +353,8 @@ export default function codegraph(pi: ExtensionAPI) {
 		promptSnippet:
 			"Symbol source + call paths from the project's CodeGraph index",
 		promptGuidelines: [
-			"Use codegraph_explore for structural questions: who calls a symbol, what it calls, what a symbol depends on, the call path between two symbols, or the blast radius of a change.",
+			"Use codegraph_explore before grep/find or reading files to understand code: one call returns the symbols' source plus who calls them and what they call, the blast radius of a change, or the path between two symbols.",
+			"In a monorepo, pass path=<sub-project> when the root index excludes it; the result says so.",
 			"The index auto-initializes and auto-syncs; /codegraph init forces a full rebuild.",
 		],
 		parameters: Type.Object({
@@ -363,7 +368,7 @@ export default function codegraph(pi: ExtensionAPI) {
 			),
 			maxFiles: Type.Optional(
 				Type.Integer({
-					description: "Maximum number of files to include source from",
+					description: "Maximum number of files to include source from (default 3)",
 				}),
 			),
 		}),
@@ -378,15 +383,16 @@ export default function codegraph(pi: ExtensionAPI) {
 			if (!available) return textResult(INSTALL_HINT);
 			const cwd = params.path ?? ctx.cwd;
 			const args = ["explore", params.query, "-p", cwd];
-			if (typeof params.maxFiles === "number" && params.maxFiles > 0) {
-				args.push("--max-files", String(params.maxFiles));
-			}
+			const maxFiles = typeof params.maxFiles === "number" && params.maxFiles > 0 ? params.maxFiles : DEFAULT_MAX_FILES;
+			args.push("--max-files", String(maxFiles));
 			const result = await execCg(pi, args, { signal, timeout: EXPLORE_TIMEOUT_MS });
 			if (result.killed) return textResult("codegraph explore timed out (120s)");
 			// Non-zero exits carry upstream's agent-friendly guidance (e.g. the
 			// "not initialized" message) — pass it through verbatim.
 			if (result.code !== 0) return textResult(outputOf(result));
-			return textResult(result.stdout.trim());
+			const root = findIndexRoot(cwd) ?? cwd;
+			const hint = params.path ? "" : nestedIndexHint(nestedIndexes(root, ".codegraph"), "codegraph_explore");
+			return textResult(capOutput(result.stdout.trim(), MAX_OUTPUT_CHARS) + hint);
 		},
 	});
 

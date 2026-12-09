@@ -4,6 +4,12 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+### Changed
+
+- `codegraph_explore` defaults to `--max-files 3` (about 11k characters instead of 25k) and caps results at 24,000 characters.
+- When the root index leaves out separately indexed sub-projects, the result names them and says to pass `path`.
+- The tool guidance now says to explore before grep or reading files.
+
 ## [0.3.2] - 2026-12-03
 
 ### Changed
