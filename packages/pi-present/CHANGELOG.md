@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- A tall image no longer goes blank when you scroll into it: it is drawn as strips of 4 rows, so each part keeps its own anchor line. PNG, JPEG, GIF and WebP are cut by photon after the first draw, without blocking the UI.
+
 ## [0.1.1] - 2026-12-07
 
 ### Changed

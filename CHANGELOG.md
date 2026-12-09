@@ -4,6 +4,10 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+### Fixed
+
+- pi-present: a tall image (PNG, JPEG, GIF, WebP) no longer goes blank when you scroll into it.
+
 ## [0.1.37] - 2026-12-09
 
 ### Fixed

@@ -5,8 +5,8 @@
  * file. renderResult reads the file when it draws. pi-compact-tools lifts the
  * result into a top-level row of its card.
  */
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { getCellDimensions, getImageDimensions, hyperlink, Image, Text } from "@earendil-works/pi-tui";
+import { convertToPng, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Container, getCellDimensions, getImageDimensions, hyperlink, Image, Text } from "@earendil-works/pi-tui";
 import type { Component } from "@earendil-works/pi-tui";
 import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -15,6 +15,61 @@ import { pathToFileURL } from "node:url";
 import { Type } from "typebox";
 
 const MAX_BYTES = 20_000_000;
+/** Strip height in terminal rows; a scrolled-off strip leaves at most this gap. */
+const STRIP_ROWS = 4;
+
+type Cell = { widthPx: number; heightPx: number };
+type Photon = typeof import("@silvia-odwyer/photon-node");
+
+/** Source pixels per strip for an image `widthPx` wide drawn at `columns`. */
+export function stripHeightPx(widthPx: number, columns: number, cell: Cell): number {
+	return Math.max(1, Math.round((STRIP_ROWS * cell.heightPx * widthPx) / (columns * cell.widthPx)));
+}
+
+let photon: Promise<Photon | undefined> | undefined;
+/** Photon loads lazily: its WASM costs startup time and most sessions never present an image. */
+function loadPhoton(): Promise<Photon | undefined> {
+	photon ??= import("@silvia-odwyer/photon-node").then((m) => (m as { default?: Photon }).default ?? m, () => undefined);
+	return photon;
+}
+
+/**
+ * pi-tui draws a Kitty image from its first line only, so a tall image goes
+ * blank once that line scrolls above the viewport. Cut the image into PNG
+ * strips of STRIP_ROWS rows at `columns` width; each strip is its own image.
+ * convertToPng applies JPEG EXIF rotation first; photon reads every format.
+ * Undefined when the image fits in one strip or photon can't read it.
+ */
+export async function imageStrips(data: string, mimeType: string, columns: number, cell: Cell): Promise<string[] | undefined> {
+	const lib = await loadPhoton();
+	if (!lib) return undefined;
+	const oriented = mimeType === "image/jpeg" ? (await convertToPng(data, mimeType))?.data : data;
+	if (!oriented) return undefined;
+	let image: InstanceType<Photon["PhotonImage"]>;
+	try {
+		image = lib.PhotonImage.new_from_byteslice(new Uint8Array(Buffer.from(oriented, "base64")));
+	} catch {
+		return undefined;
+	}
+	try {
+		const width = image.get_width();
+		const height = image.get_height();
+		const stripPx = stripHeightPx(width, columns, cell);
+		if (height <= stripPx) return undefined;
+		const strips: string[] = [];
+		for (let top = 0; top < height; top += stripPx) {
+			const strip = lib.crop(image, 0, top, width, Math.min(height, top + stripPx));
+			try {
+				strips.push(Buffer.from(strip.get_bytes()).toString("base64"));
+			} finally {
+				strip.free();
+			}
+		}
+		return strips;
+	} finally {
+		image.free();
+	}
+}
 
 const SIGNATURES: Array<[mime: string, test: (b: Buffer) => boolean]> = [
 	["image/png", (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))],
@@ -72,11 +127,23 @@ export default function (pi: ExtensionAPI) {
 			} else {
 				const size = getImageDimensions(image.data, image.mimeType);
 				// Image fits to the available columns; cap at natural width to avoid upscaling.
-				const natural = size ? Math.max(1, Math.floor(size.widthPx / getCellDimensions().widthPx)) : 60;
-				view = new Image(image.data, image.mimeType, { fallbackColor: (s) => theme.fg("dim", s) }, {
-					maxWidthCells: Math.min(natural, pi.getSettings().terminal?.imageWidthCells ?? natural),
-					maxHeightCells: Number.MAX_SAFE_INTEGER,
-				}, size ?? undefined);
+				const cell = getCellDimensions();
+				const natural = size ? Math.max(1, Math.floor(size.widthPx / cell.widthPx)) : 60;
+				const maxWidthCells = Math.min(natural, pi.getSettings().terminal?.imageWidthCells ?? natural);
+				const options = { maxWidthCells, maxHeightCells: Number.MAX_SAFE_INTEGER };
+				const imageTheme = { fallbackColor: (s: string) => theme.fg("dim", s) };
+				// The whole image draws now; a tall one becomes strips once photon has cut them.
+				const column = new Container();
+				column.addChild(new Image(image.data, image.mimeType, imageTheme, options, size ?? undefined));
+				if (!size || size.heightPx > stripHeightPx(size.widthPx, maxWidthCells, cell)) {
+					void imageStrips(image.data, image.mimeType, maxWidthCells, cell).then((strips) => {
+						if (!strips) return;
+						column.clear();
+						for (const strip of strips) column.addChild(new Image(strip, "image/png", imageTheme, options));
+						context.invalidate();
+					}, () => {});
+				}
+				view = column;
 			}
 			view[PATH] = path;
 			return view;
