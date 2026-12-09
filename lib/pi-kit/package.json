@@ -1,6 +1,6 @@
 {
   "name": "@saifymatteo/pi-kit",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Shared helpers for @saifymatteo Pi extensions: the /<command> settings dialog. A library, not a Pi package.",
   "license": "AGPL-3.0-only",
   "type": "module",

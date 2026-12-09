@@ -1,6 +1,6 @@
 {
   "name": "@saifymatteo/pi-zvec",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "license": "AGPL-3.0-only",
   "type": "module",
   "keywords": [
@@ -23,7 +23,7 @@
     ]
   },
   "dependencies": {
-    "@saifymatteo/pi-kit": "^0.1.1"
+    "@saifymatteo/pi-kit": "^0.1.2"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",

@@ -36,7 +36,7 @@
     "@earendil-works/pi-tui": "*"
   },
   "dependencies": {
-    "@saifymatteo/pi-kit": "^0.1.1",
+    "@saifymatteo/pi-kit": "^0.1.2",
     "effect": "^3.22.0",
     "ws": "^8.21.0"
   },

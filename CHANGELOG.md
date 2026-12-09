@@ -4,6 +4,17 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+## [0.1.37] - 2026-12-09
+
+### Fixed
+
+- pi-zvec: exact mode honours `limit` (matches per file, default 5); results are capped at 24,000 characters and 400 per line.
+
+### Changed
+
+- pi-codegraph: `codegraph_explore` defaults to 3 source files and caps results at 24,000 characters.
+- pi-codegraph, pi-zvec: a result from a root index names the sub-projects it leaves out and says to pass `path`.
+
 ## [0.1.36] - 2026-12-07
 
 ### Added

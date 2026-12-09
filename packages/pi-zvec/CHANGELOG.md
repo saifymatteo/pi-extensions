@@ -4,6 +4,8 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-09
+
 ### Fixed
 
 - `zvec_search` exact mode no longer ignores `limit`: it caps matches per file (default 5). One unbounded call had returned about 2 MB.

@@ -4,6 +4,8 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-09
+
 ### Changed
 
 - `codegraph_explore` defaults to `--max-files 3` (about 11k characters instead of 25k) and caps results at 24,000 characters.
