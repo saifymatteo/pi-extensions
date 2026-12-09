@@ -70,9 +70,6 @@
 			"./collection/pi-x-ide.ts",
 			"./collection/pi-zvec.ts",
 			"./collection/pi-extensions.ts"
-		],
-		"skills": [
-			"./packages/pi-vision/skills"
 		]
 	},
 	"publishConfig": {
@@ -85,8 +82,7 @@
 	},
 	"keywords": [
 		"pi-package",
-		"pi-extension",
-		"pi-skill"
+		"pi-extension"
 	],
 	"files": [
 		"packages",

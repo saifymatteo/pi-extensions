@@ -1,7 +1,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { dirname, resolve, extname } from 'node:path';
 import { createRequire, isBuiltin } from 'node:module';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 import ts from 'typescript';
 
@@ -44,7 +44,9 @@ export function loadExtension(file, stubs = {}, globals = {}) {
       setTimeout, clearTimeout, setInterval, clearInterval, queueMicrotask, structuredClone,
       ...globals,
     });
-    new vm.Script(result.outputText, { filename }).runInContext(context);
+    // CommonJS has no import.meta: supply its url the way Pi's ESM loader does.
+    const code = result.outputText.replaceAll('import.meta.url', JSON.stringify(pathToFileURL(filename).href));
+    new vm.Script(code, { filename }).runInContext(context);
     return module.exports;
   }
   return load(file);

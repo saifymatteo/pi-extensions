@@ -20,7 +20,7 @@ function withConfig(text, run) {
 
 function loaded(name) {
   let calls = 0;
-  gate(name, pi => { calls++; assert.equal(pi, 'pi'); })('pi');
+  gate(name, pi => { calls++; assert.equal(pi.id, 'pi'); })({ id: 'pi', on() {} });
   return calls === 1;
 }
 
@@ -32,4 +32,15 @@ test('disabled packages skip registration; others load', () => withConfig('{"dis
 test('missing or invalid config loads everything', () => {
   withConfig(undefined, () => assert.equal(loaded('pi-tts'), true));
   withConfig('{ not json', () => assert.equal(loaded('pi-tts'), true));
+});
+
+function discovered(name) {
+  const handlers = [];
+  gate(name, () => {})({ on: (event, handler) => event === 'resources_discover' && handlers.push(handler) });
+  return handlers.flatMap(handler => handler().skillPaths);
+}
+
+test('an enabled package adds its own skills; a disabled one adds none', () => {
+  withConfig('{"disabled":[]}', () => assert.match(discovered('pi-vision')[0], /packages[\\/]pi-vision[\\/]skills$/));
+  withConfig('{"disabled":["pi-vision"]}', () => assert.deepEqual(discovered('pi-vision'), []));
 });

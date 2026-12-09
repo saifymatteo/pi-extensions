@@ -8,6 +8,7 @@ Release notes are recorded from 0.1.3 onward.
 
 - pi-present: a tall image (PNG, JPEG, GIF, WebP) no longer goes blank when you scroll into it.
 - pi-compact-tools: card borders stay continuous beside an image.
+- Collection: a package in `disabled` no longer loads its skills (pi-vision's `vision-tools` loaded while the extension was off).
 
 ## [0.1.37] - 2026-12-09
 
