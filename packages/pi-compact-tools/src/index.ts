@@ -584,8 +584,11 @@ function card(getSections: () => CallComponent[][], theme: RenderTheme, padding:
 					section.edge = edge;
 					section.rendered = rendered;
 					// Image protocol payloads/row markers must not pass through text fitting.
+					// They still get both edges, padded with spaces like the image's other rows:
+					// a tall image is stacked strips (pi-present), one marker row every few rows.
 					section.lines = rendered.map((line) => line.includes("\x1b_G") || line.includes("\x1b]1337;File=")
-						? line : edge + truncateToWidth(line, inner, "", true) + edge);
+						? edge ? edge + line + " ".repeat(Math.max(0, inner - visibleWidth(line))) + edge : line
+						: edge + truncateToWidth(line, inner, "", true) + edge);
 					changed = true;
 				}
 			}
