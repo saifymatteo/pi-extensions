@@ -4,6 +4,8 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+## [0.1.10] - 2026-12-09
+
 ### Fixed
 
 - A card's left and right borders stay continuous beside an image; rows that carry an image escape used to drop both edges.

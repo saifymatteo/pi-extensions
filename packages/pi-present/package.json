@@ -1,6 +1,6 @@
 {
   "name": "@saifymatteo/pi-present",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Show the user a local image inline, without adding it to the agent context.",
   "type": "module",
   "license": "AGPL-3.0-only",
