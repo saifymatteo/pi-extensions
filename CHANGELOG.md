@@ -4,6 +4,13 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+## [0.1.39] - 2026-12-09
+
+### Fixed
+
+- Collection: installs the runtime dependencies of every bundled package; pi-x-ide (`effect`) and pi-9router (`@xynogen/pix-*`) failed to load from npm.
+- Security: `ws` 8.23.1, `cross-spawn` 7.1.2 and `minimatch` 11.0.12, past their published advisories.
+
 ## [0.1.38] - 2026-12-09
 
 ### Fixed
