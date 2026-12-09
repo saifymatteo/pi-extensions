@@ -14,7 +14,7 @@ const parsed = JSON.parse(result.stdout);
 const all = Array.isArray(parsed) ? parsed : Object.values(parsed);
 const kit = all.find(pkg => pkg.name === '@saifymatteo/pi-kit');
 assert.ok(kit, 'lib/pi-kit must pack');
-assert.deepEqual(kit.files.map(file => file.path).sort(), ['CHANGELOG.md', 'LICENSE', 'README.md', 'package.json', 'src/settings-dialog.ts'], '@saifymatteo/pi-kit: unexpected packed files');
+assert.deepEqual(kit.files.map(file => file.path).sort(), ['CHANGELOG.md', 'LICENSE', 'README.md', 'package.json', 'src/index-tools.ts', 'src/settings-dialog.ts'], '@saifymatteo/pi-kit: unexpected packed files');
 console.log(`PASS ${kit.name}: ${kit.files.length} prospective files (library)`);
 const packages = all.filter(pkg => pkg !== kit);
 const inventory = JSON.parse(readFileSync(resolve(root, 'inventory.json'), 'utf8'));
