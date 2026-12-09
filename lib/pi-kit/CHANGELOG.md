@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `index-tools`: `nestedIndexes`, `nestedIndexHint` and `capOutput`, shared by pi-codegraph and pi-zvec.
+
 ## [0.1.1] - 2026-12-03
 
 ### Changed
