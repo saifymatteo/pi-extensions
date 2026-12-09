@@ -44,7 +44,7 @@ module = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = module
 spec.loader.exec_module(module)
 with tempfile.TemporaryDirectory(prefix="vision skill ") as directory:
-    skill = Path(directory)
+    skill = Path(directory).resolve()  # macOS: /var is a link to /private/var, and the script resolves its own path
     script = skill / "scripts" / "long_screenshot_ocr.py"
     script.parent.mkdir()
     script.touch()
