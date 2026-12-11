@@ -4,6 +4,12 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+## [0.1.41] - 2026-12-11
+
+### Fixed
+
+- pi-orchestrator: a subagent that crashes now shows the end of its error output in its Result.
+
 ## [0.1.40] - 2026-12-09
 
 ### Added

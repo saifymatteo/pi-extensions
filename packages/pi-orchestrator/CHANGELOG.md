@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.3] - 2026-12-11
+
+### Fixed
+
+- A subagent that crashes now shows the end of its error output in its Result, not only "pi child closed before agent_settled".
+
 ## [0.16.2] - 2026-12-03
 
 ### Changed
