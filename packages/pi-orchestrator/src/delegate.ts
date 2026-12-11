@@ -546,6 +546,8 @@ function statusIcon(theme: { fg(color: any, text: string): string }, status: Tas
 	return theme.fg(color, glyph);
 }
 
+const STDERR_TAIL_CHARS = 2000;
+
 function getResultOutput(result: SingleResult): string {
 	// Budget-exhausted and stall-killed runs report the reason AND everything
 	// captured so far.
@@ -555,7 +557,11 @@ function getResultOutput(result: SingleResult): string {
 		const reason = result.errorMessage || "Run was killed";
 		output = partial ? `${reason}\n\nPartial output:\n${partial}` : reason;
 	} else if (isFailedResult(result)) {
-		output = result.errorMessage || result.stderr || getFinalOutput(result.messages) || "(no output)";
+		// A crashed child's cause is only in stderr: keep its tail next to the error.
+		const stderrTail = result.stderr.trim().slice(-STDERR_TAIL_CHARS);
+		output = result.errorMessage && stderrTail
+			? `${result.errorMessage}\n\nChild stderr (tail):\n${stderrTail}`
+			: result.errorMessage || stderrTail || getFinalOutput(result.messages) || "(no output)";
 	} else {
 		output = getFinalOutput(result.messages) || "(no output)";
 	}

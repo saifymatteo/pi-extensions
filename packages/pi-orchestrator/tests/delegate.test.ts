@@ -1620,6 +1620,15 @@ test("cancelled and failed Results state the reason and session path once", asyn
 	once(f, "Subagent session: /s/failed.jsonl");
 });
 
+test("a crashed child's Result carries its stderr tail next to the error", async () => {
+	const h = dispatchHarness();
+	await h.execute({ agent: "scout", task: "to crash" });
+	h.resolveRun({ completedNormally: false, exitCode: 1, errorMessage: "pi child closed before agent_settled (code 1, signal null)", stderr: "error: This extension ctx is stale\n" });
+	await flushD();
+	const text = h.sendCalls[0].msg.content[0].text;
+	assert.match(text, /closed before agent_settled[\s\S]*Child stderr \(tail\):\nerror: This extension ctx is stale/);
+});
+
 test("queued Cancel delivers cancellation without a process start", async () => {
 	const h = dispatchHarness(null, { getMaxConcurrency: () => 1 });
 	await h.execute({ agent: "scout", task: "running" });
