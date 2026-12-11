@@ -99,7 +99,8 @@ export function readConfig(): TitleConfig {
   return { models, timeoutMs, trigger };
 }
 
-type TitleResult = { stopReason: string; errorMessage?: string; content: { type: string; text?: string }[] };
+// `model` is the model that answered, when the provider reports one (a router may pick it).
+type TitleResult = { stopReason: string; errorMessage?: string; content: { type: string; text?: string }[]; model?: string };
 
 // Direct OpenAI Chat Completions call for providers configured with a baseUrl.
 // The key comes from auth.json (`key`, else `access`); none means keyless.
@@ -126,11 +127,13 @@ async function chatCompletion(baseUrl: string, provider: string, model: string, 
     }),
   });
   if (!response.ok) return { stopReason: "error", errorMessage: `HTTP ${response.status}: ${(await response.text()).slice(0, 300)}`, content: [] };
-  const choice = (await response.json())?.choices?.[0];
+  const body = await response.json();
+  const choice = body?.choices?.[0];
   const text = choice?.message?.content;
   return {
     stopReason: choice?.finish_reason === "length" ? "length" : "stop",
     content: typeof text === "string" ? [{ type: "text", text }] : [],
+    ...(typeof body?.model === "string" ? { model: body.model } : {}),
   };
 }
 
@@ -376,9 +379,10 @@ export default function (pi: ExtensionAPI) {
     const controller = new AbortController();
     request = controller;
     const live = () => rootSession && version === generation && !controller.signal.aborted;
-    const setTitle = (title: string) => {
+    // `by` records which configured model wrote the title, and `served` the model a router picked.
+    const setTitle = (title: string, by?: { model: string; served?: string }) => {
       // Persist ownership before setting the name: its event has no origin field.
-      pi.appendEntry(TITLE_STATE, { name: title });
+      pi.appendEntry(TITLE_STATE, { name: title, ...by });
       generatedName = title;
       manualName = false;
       forkPending = false;
@@ -401,6 +405,7 @@ export default function (pi: ExtensionAPI) {
       const failures: string[] = [];
       let topic: { isNewTopic: boolean; title: string } | undefined;
       let spec = "";
+      let served: string | undefined;
       // Try each usable entry in order: one with baseUrl needs no registry, others need a
       // registry model with credentials. A failed or timed-out reply falls through to the next entry.
       for (const { provider, id, thinking, baseUrl } of models) {
@@ -433,6 +438,7 @@ export default function (pi: ExtensionAPI) {
             reason = `timed out after ${timeoutMs / 1000}s`;
           } else if (result.stopReason === "stop") {
             topic = parseTopic(result.content.filter(c => c.type === "text" && typeof c.text === "string").map(c => (c as { text: string }).text).join(" "));
+            served = typeof result.model === "string" && result.model !== id ? result.model : undefined;
             if (topic) break;
             reason = "reply was not title JSON";
           } else {
@@ -458,7 +464,7 @@ export default function (pi: ExtensionAPI) {
       if (!clean) { fallBack(`${spec}: empty title`); return; }
       const title = mark(clean);
       if (title === generatedName && !forkPending && !manual) return;
-      setTitle(title);
+      setTitle(title, { model: spec, ...(served ? { served } : {}) });
       if (manual) ctx.ui.notify(`session-rename: ${title}`, "info");
     } catch (error) {
       if (live()) fallBack(typeof (error as any)?.message === "string" ? (error as any).message : String(error));

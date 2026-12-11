@@ -40,7 +40,7 @@ Reads `<agent-dir>/extensions/session-rename.json` on each request, where `<agen
 
 ## Privacy and operations
 
-Sends up to 4,000 prompt characters and the current generated title to the configured provider using Pi credentials (the `auth.json` entry for `baseUrl` entries); never assistant/tool output. Each model request has a `timeoutSeconds` deadline (default 60) and may incur cost. Writes session name/ownership entries, watches the session file, and may invoke the external `herdr` executable to rename/restore tabs. Recovery state contains original tab labels. Isolation of the agent directory alone does not isolate the fixed Herdr state path; unset Herdr variables when testing.
+Sends up to 4,000 prompt characters and the current generated title to the configured provider using Pi credentials (the `auth.json` entry for `baseUrl` entries); never assistant/tool output. Each model request has a `timeoutSeconds` deadline (default 60) and may incur cost. Writes session name/ownership entries (a generated title's entry also records `model`, the configured `provider/id` that answered, and `served`, the model a router actually used when it differs), watches the session file, and may invoke the external `herdr` executable to rename/restore tabs. Recovery state contains original tab labels. Isolation of the agent directory alone does not isolate the fixed Herdr state path; unset Herdr variables when testing.
 
 ## Compatibility
 

@@ -4,6 +4,10 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+### Added
+
+- The `session-rename` entry of a generated title records `model`, the configured `provider/id` that answered. For a `baseUrl` entry it also records `served`, the model the router actually used, when that differs from `id`.
+
 ## [0.4.0] - 2026-12-03
 
 ### Added

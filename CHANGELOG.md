@@ -4,6 +4,10 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+### Added
+
+- pi-session-rename: a generated title's session entry records the model that wrote it, and the model a router picked.
+
 ## [0.1.41] - 2026-12-11
 
 ### Fixed

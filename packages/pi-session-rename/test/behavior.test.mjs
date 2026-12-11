@@ -25,8 +25,9 @@ test('model entries with baseUrl are called directly with the auth.json key, and
     calls.push({ url, auth: init.headers.Authorization, body: JSON.parse(init.body) });
     // The first model runs out of tokens while reasoning; the fallback answers.
     if (calls.length === 1) return { ok: true, json: async () => ({ choices: [{ finish_reason: 'length', message: { content: '' } }] }) };
-    return { ok: true, json: async () => ({ choices: [{ finish_reason: 'stop', message: { content: '{"isNewTopic": true, "title": "Fix login bug"}' } }] }) };
+    return { ok: true, json: async () => ({ model: 'omlx/picked-by-router', choices: [{ finish_reason: 'stop', message: { content: '{"isNewTopic": true, "title": "Fix login bug"}' } }] }) };
   };
+  const entries = [];
   const extension = loadExtension(new URL('../src/index.ts', import.meta.url), {}, {
     process: { ...process, env: { PI_CODING_AGENT_DIR: dir } }, fetch,
   });
@@ -38,7 +39,7 @@ test('model entries with baseUrl are called directly with the auth.json key, and
     on: (event, fn) => { handlers[event] = fn; }, registerCommand() {},
     getSessionName: () => name,
     setSessionName: n => { name = n; titled(); },
-    appendEntry: () => {},
+    appendEntry: (type, data) => entries.push({ type, data }),
   });
   const registry = { find: () => { throw new Error('registry used'); }, hasConfiguredAuth: () => false };
   const ctx = { mode: 'tui', ui: { notify: m => failed(new Error(m)) }, modelRegistry: registry,
@@ -56,6 +57,10 @@ test('model entries with baseUrl are called directly with the auth.json key, and
   assert.equal(calls[1].body.model, 'omlx/backup');
   assert.equal(calls[1].body.reasoning_effort, undefined);
   assert.equal(calls[1].body.max_tokens, 128);
+  // The title entry names the configured model that answered and the model the router picked.
+  assert.deepEqual(JSON.parse(JSON.stringify(entries.at(-1))), {
+    type: 'session-rename', data: { name: 'Fix login bug', model: '9router/omlx/backup', served: 'omlx/picked-by-router' },
+  });
 });
 
 test('herdr tab sync runs in the background, in order, and shutdown waits for the restore', async () => {
