@@ -10,7 +10,8 @@
 // Flow state ({task, spec, previousSession}) is a custom session entry, copied into each new
 // session, so a task URL is pasted once. The spec URL is given by hand: `/flow implement <spec-url>`.
 // Nothing is read back from a run: which issue is the spec cannot be told from the agent's output.
-// A model that is missing, unauthenticated or unset (for a new session) stops the phase: no guessing.
+// A model that is unknown or unauthenticated stops the phase: no guessing. A phase without a model
+// keeps the current one: a new Pi session would otherwise start on the default model.
 // The model switch happens in the new session's session_start: the old `pi` is stale by then,
 // so the request is handed over on globalThis.
 // Slash commands run before `input` handlers, so images pasted with Alt+V (pi-clipboard-image)
@@ -40,7 +41,7 @@ type Image = { type: "image"; data: string; mimeType: string };
 type Attachments = { images: Image[]; details: string };
 type Pending = { model: Model; thinking?: Thinking; failed?: string };
 
-// New-session phases ship without a model: /flow stops until flow.json names one.
+// The built-in phases ship without a model: they run on the current model until flow.json names one.
 export const DEFAULTS: { phases: Record<string, Phase> } = {
   phases: {
     grill: {
@@ -136,7 +137,8 @@ export function contextLines(state: FlowState): string {
 /** The phase's model, or why the phase must stop. */
 export function resolveModel(ctx: ExtensionContext, name: string, phase: Phase): { model?: Model; error?: string } {
   if (!phase.model) {
-    return phase.newSession ? { error: `pi-flow: set phases.${name}.model ("provider/model-id") in ${CONFIG_FILE}` } : {};
+    if (!phase.newSession) return {};
+    return ctx.model ? { model: ctx.model } : { error: `pi-flow: no model is selected. Pick one with /model, or set phases.${name}.model in ${CONFIG_FILE}` };
   }
   const slash = phase.model.indexOf("/");
   const model = ctx.modelRegistry.find(phase.model.slice(0, slash), phase.model.slice(slash + 1));
@@ -220,7 +222,8 @@ export default function (pi: ExtensionAPI) {
       return;
     }
 
-    const pending: Pending = { model: model!, thinking: phase.thinking };
+    const thinking = phase.thinking ?? (phase.model ? undefined : pi.getThinkingLevel() as Thinking);
+    const pending: Pending = { model: model!, thinking };
     (globalThis as any)[PENDING] = pending;
     const result = await ctx.newSession({
       parentSession: previousSession,
@@ -243,7 +246,7 @@ export default function (pi: ExtensionAPI) {
     getArgumentCompletions: (prefix: string) => {
       if (prefix.includes(" ")) return null;
       const items = Object.entries(readPhases()).filter(([name]) => name.startsWith(prefix))
-        .map(([name, phase]) => ({ value: name, label: name, description: phase.model ?? (phase.newSession ? "no model set" : "current model") }));
+        .map(([name, phase]) => ({ value: name, label: name, description: phase.model ?? "current model" }));
       return items.length > 0 ? items : null;
     },
     handler: async (args, ctx) => {

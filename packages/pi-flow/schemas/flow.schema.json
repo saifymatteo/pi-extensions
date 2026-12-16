@@ -41,7 +41,7 @@
         },
         "model": {
           "type": "string",
-          "description": "provider/model-id to switch to, e.g. claude-code/claude-opus-5-5. Required when newSession is true; a missing, unknown or unauthenticated model stops the phase instead of falling back."
+          "description": "provider/model-id to switch to, e.g. claude-code/claude-opus-5-5. Unset keeps the current model (and, when thinking is unset, the current thinking level) in the new session. An unknown or unauthenticated model stops the phase instead of falling back."
         },
         "thinking": {
           "enum": [

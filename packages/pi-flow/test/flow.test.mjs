@@ -27,7 +27,7 @@ function host(ext, claim) {
     sendMessage: async (m, o) => log.push(['flow', m.content, o.deliverAs ?? (o.triggerTurn ? 'trigger' : '')]),
   };
   const ctx = () => ({
-    ui, isIdle: () => true, model: { id: 'old' },
+    ui, isIdle: () => true, model: { provider: 'claude-code', id: 'old' },
     modelRegistry: { find: (p, id) => KNOWN.has(`${p}/${id}`) ? { provider: p, id } : undefined, hasConfiguredAuth: () => true },
     sessionManager: { getBranch: () => entries, getSessionFile: () => `/s/${log.filter(l => l[0] === 'new').length}.jsonl` },
     newSession: async ({ setup, withSession }) => {
@@ -46,6 +46,7 @@ function host(ext, claim) {
       on: (e, fn) => { handlers[e] = fn; }, registerCommand: (n, c) => { commands[n] = c; },
       setModel: async m => { log.push(['model', `${m.provider}/${m.id}`]); return true; },
       setThinkingLevel: l => log.push(['thinking', l]),
+      getThinkingLevel: () => 'xhigh',
       appendEntry: (customType, data) => entries.push({ type: 'custom', customType, data }),
       ...senders,
       events: { emit: (channel, data) => { if (channel === 'pi-clipboard-image:claim' && claim) data.accept(Promise.resolve(claim(data.text))); } },
@@ -95,16 +96,19 @@ test('grill → spec → implement → review: typed text in the user message, i
   assert.match(prompt, /^Review\.\nTask: https:\/\/kanban\.example\/task\/42\nSpec: .*issues\/9\nTickets: .*issues\/10 .*issues\/12\nPrevious session .*\/s\/\d\.jsonl$/);
 });
 
-test('a missing, unknown or failed model stops the phase before any session opens', async () => {
-  const unset = host(load().ext);
-  await unset.run(`implement ${issue(3)}`);
-  assert.deepEqual(unset.log.map(l => l[0]), ['notify']);
-  assert.match(unset.log[0][1], /set phases\.implement\.model/);
-
+test('an unknown model stops the phase before any session opens', async () => {
   const unknown = host(load({ phases: { implement: { model: 'claude-code/claude-fable-9', prompt: 'x {spec}' } } }).ext);
   await unknown.run(`implement ${issue(3)}`);
   assert.deepEqual(unknown.log.map(l => l[0]), ['notify']);
   assert.match(unknown.log[0][1], /claude-fable-9 .*not in the model registry/);
+});
+
+test('a phase without a model opens the new session on the current model and thinking level', async () => {
+  const h = host(load({ phases: { handoff: { prompt: '{args?}\nContinue.\n{context}' } } }).ext);
+  await h.run('handoff finish the tests');
+  assert.deepEqual(h.log.slice(0, 3), [['new'], ['model', 'claude-code/old'], ['thinking', 'xhigh']]);
+  assert.match(h.log[3][1], /^Continue\.\nPrevious session .*\/s\/0\.jsonl$/);
+  assert.deepEqual(h.log[4], ['send', 'finish the tests']);
 });
 
 test('/flow bug keeps the report as typed; with no report nothing opens and /flow bug returns to the editor', async () => {

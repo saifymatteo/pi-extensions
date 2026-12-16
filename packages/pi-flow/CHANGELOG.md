@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- A new-session phase without a `model` runs on the current model and thinking level instead of stopping. A phase you have pinned to a model is unchanged. The README shows a `handoff` phase that uses this.
+
 ## [0.2.0] - 2026-12-07
 
 ### Changed

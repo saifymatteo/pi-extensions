@@ -24,11 +24,12 @@ pi -e ./packages/pi-flow
 | `/flow spec` | In the current session, at the end of planning: `/skill:to-spec`. Whether it also writes tickets is your choice: see Settings. |
 | `/flow implement <spec-url> [ticket-urls...]` | New session, then `/skill:implement-spec` with the spec URL, and the ticket URLs when you give them. |
 | `/flow review` | New session that reviews the branch against the spec (or the original report), fixes faults and opens a PR. |
+| `/flow handoff [request]` | Example phase for your `flow.json` (below): new session on the current model that continues the work of this one. |
 | `/flow bug [report]` | New session that fixes a bug on a branch and commits. Starts fresh work. |
 
 `/flow` reads nothing back from a run. The spec URL crosses to the implement session by hand, because which issue is the spec cannot be told from the agent's output.
 
-Each new-session phase needs a `model`. A missing, unknown or unauthenticated model stops the phase with an error rather than running on whatever model is current.
+A phase without a `model` runs on the current model, and its new session keeps the current thinking level unless the phase sets `thinking`. An unknown or unauthenticated model stops the phase with an error rather than falling back to the current one.
 
 What you type after the phase name is sent as your own message, exactly as typed (with the phase's `/skill:` command in front, if it has one). The phase's instructions, URLs and image paths follow as a separate `flow` message. Type nothing and the `flow` message starts the turn alone.
 
@@ -40,7 +41,7 @@ No phase messages people. A PR is the furthest any built-in phase goes.
 
 ## Settings
 
-`<agent-dir>/extensions/flow.json` (created with the built-in phases on first load; schema in [`schemas/flow.schema.json`](schemas/flow.schema.json)). The built-in phases have no models: set `model` on every new-session phase, for example:
+`<agent-dir>/extensions/flow.json` (created with the built-in phases on first load; schema in [`schemas/flow.schema.json`](schemas/flow.schema.json)). The built-in phases have no models, so they run on the current model. Set `model` on a phase to pin it, for example:
 
 ```json
 {
@@ -49,6 +50,14 @@ No phase messages people. A PR is the furthest any built-in phase goes.
     "spec": { "newSession": false, "prompt": "/skill:to-spec {args?}\nThen write tickets with the to-tickets skill when the work needs more than one. End with the `/flow implement <spec-url>` line to copy." },
     "implement": { "model": "claude-code/claude-opus-5-5", "thinking": "high", "prompt": "/skill:implement-spec {args?}\nSpec: {spec}\n{tickets?}" }
   }
+}
+```
+
+A phase that continues the current work in a fresh context, on the same model:
+
+```json
+"handoff": {
+  "prompt": "{args?}\nContinue the work from the previous session.\n{context}\nDo not read the previous session file into this context. Delegate a scout to read it and return: the goal, decisions made and why, files touched, what is done, what is left, and any open questions. Then continue with the request above, or with the next open step when there is no request."
 }
 ```
 
