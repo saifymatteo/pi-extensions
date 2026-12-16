@@ -4,6 +4,12 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+## [0.1.43] - 2026-12-16
+
+### Added
+
+- pi-flow: `{transcript}` in a phase prompt hands the next session the current session as plain text. A phase without a `model` now runs on the current model and thinking level instead of stopping. The README names the Matt Pocock skills the built-in phases call and how to swap them.
+
 ## [0.1.42] - 2026-12-11
 
 ### Added
