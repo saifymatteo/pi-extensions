@@ -5,7 +5,7 @@
 // the text typed after the phase name, with pasted images) and, when the rest of the prompt is not
 // empty, a separate `flow` message carrying the phase's instructions.
 // Prompt placeholders: {args} (marks where the typed text is required: it is never copied into the
-// instructions), {task}, {spec}, {tickets}, {context}; {name?} is optional. When a required one is
+// instructions), {task}, {spec}, {tickets}, {context}, {transcript}; {name?} is optional. When a required one is
 // empty, nothing is sent and `/flow <phase> ` goes back in the editor.
 // Flow state ({task, spec, previousSession}) is a custom session entry, copied into each new
 // session, so a task URL is pasted once. The spec URL is given by hand: `/flow implement <spec-url>`.
@@ -14,12 +14,14 @@
 // keeps the current one: a new Pi session would otherwise start on the default model.
 // The model switch happens in the new session's session_start: the old `pi` is stale by then,
 // so the request is handed over on globalThis.
+// {transcript} is the current branch as plain text (pi's compaction serializer: no thinking, tool
+// results cut to 2,000 characters) in a temp file, so the next session reads far less than the JSONL.
 // Slash commands run before `input` handlers, so images pasted with Alt+V (pi-clipboard-image)
 // are claimed over the event bus and sent with the prompt, keeping their `Image #N: <path>` lines.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { convertToLlm, serializeConversation, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 const AGENT_DIR = process.env.PI_CODING_AGENT_DIR || path.join(os.homedir(), ".pi", "agent");
 const CONFIG_FILE = path.join(AGENT_DIR, "extensions", "flow.json");
@@ -109,7 +111,7 @@ export function readPhases(): Record<string, Phase> {
 export function splitPrompt(template: string, args: string, values: Record<string, string | undefined>) {
   const command = template.match(/^\/\S+/)?.[0] ?? "";
   const missing: string[] = [];
-  const instructions = template.slice(command.length).replace(/\{(args|task|spec|tickets|context)(\??)\}/g, (_, key: string, optional: string) => {
+  const instructions = template.slice(command.length).replace(/\{(args|task|spec|tickets|context|transcript)(\??)\}/g, (_, key: string, optional: string) => {
     const value = key === "args" ? args.trim() : values[key]?.trim();
     if (!value && !optional) missing.push(key);
     return key === "args" ? "" : value ?? "";
@@ -123,7 +125,17 @@ export function splitPrompt(template: string, args: string, values: Record<strin
   };
 }
 
-const MISSING_LABELS: Record<string, string> = { args: "your text", task: "a task URL", spec: "a spec URL", tickets: "ticket URLs", context: "a task or spec URL" };
+const MISSING_LABELS: Record<string, string> = { args: "your text", task: "a task URL", spec: "a spec URL", tickets: "ticket URLs", context: "a task or spec URL", transcript: "a previous session" };
+
+/** The current branch as plain text in a temp file; its path, or undefined when it has no messages. */
+export function writeTranscript(ctx: ExtensionContext): string | undefined {
+  const messages = ctx.sessionManager.getBranch().flatMap((entry: any) => entry.type === "message" ? [entry.message] : []);
+  if (!messages.length) return undefined;
+  const file = path.join(os.tmpdir(), "pi-flow", `${ctx.sessionManager.getSessionId()}.txt`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${serializeConversation(convertToLlm(messages))}\n`);
+  return file;
+}
 
 export function contextLines(state: FlowState): string {
   return [
@@ -204,6 +216,8 @@ export default function (pi: ExtensionAPI) {
     const next: FlowState = { ...state, ...(previousSession ? { previousSession } : {}) };
     const { user, instructions, missing } = splitPrompt(phase.prompt, rest, {
       task: next.task, spec: next.spec, tickets: next.tickets?.length ? `Tickets: ${next.tickets.join(" ")}` : undefined, context: contextLines(next),
+      // Only a phase that asks for it pays for the write; a starting phase has no earlier work to carry.
+      transcript: previousSession && phase.prompt.includes("{transcript") ? writeTranscript(ctx) : undefined,
     });
     const retry = `/flow ${name} ${args}`.trimEnd() + " ";
     if (missing.length) {

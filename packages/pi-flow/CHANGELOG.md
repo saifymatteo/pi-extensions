@@ -6,6 +6,10 @@
 
 - A new-session phase without a `model` runs on the current model and thinking level instead of stopping. A phase you have pinned to a model is unchanged. The README shows a `handoff` phase that uses this.
 
+### Added
+
+- `{transcript}` in a phase prompt: the path of a temp file with the current session as plain text, without thinking and with long tool results cut. A handoff phase reads it instead of the much larger session file.
+
 ## [0.2.0] - 2026-12-07
 
 ### Changed

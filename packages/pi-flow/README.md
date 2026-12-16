@@ -24,7 +24,7 @@ pi -e ./packages/pi-flow
 | `/flow spec` | In the current session, at the end of planning: `/skill:to-spec`. Whether it also writes tickets is your choice: see Settings. |
 | `/flow implement <spec-url> [ticket-urls...]` | New session, then `/skill:implement-spec` with the spec URL, and the ticket URLs when you give them. |
 | `/flow review` | New session that reviews the branch against the spec (or the original report), fixes faults and opens a PR. |
-| `/flow handoff [request]` | Example phase for your `flow.json` (below): new session on the current model that continues the work of this one. |
+| `/flow handoff [request]` | Example phase for your `flow.json` (below): new session on the current model that continues the work of this one from its transcript. |
 | `/flow bug [report]` | New session that fixes a bug on a branch and commits. Starts fresh work. |
 
 `/flow` reads nothing back from a run. The spec URL crosses to the implement session by hand, because which issue is the spec cannot be told from the agent's output.
@@ -53,11 +53,11 @@ No phase messages people. A PR is the furthest any built-in phase goes.
 }
 ```
 
-A phase that continues the current work in a fresh context, on the same model:
+A phase that continues the current work in a fresh context, on the same model. `{transcript}` is the current session as plain text: no thinking, and tool results cut to 2,000 characters. It is much smaller than the session file. This example hands it to a subagent; without subagents, tell the agent to read it in parts instead.
 
 ```json
 "handoff": {
-  "prompt": "{args?}\nContinue the work from the previous session.\n{context}\nDo not read the previous session file into this context. Delegate a scout to read it and return: the goal, decisions made and why, files touched, what is done, what is left, and any open questions. Then continue with the request above, or with the next open step when there is no request."
+  "prompt": "{args?}\nContinue the work from the previous session.\nTranscript: {transcript}\nDelegate a scout to read the transcript and return: the goal, decisions made and why, files touched, what is done, what is left, and any open questions, each with the line numbers it came from. If the brief is weak or lacks a detail you need, search the transcript yourself with rg and read only the short parts you need. Then continue with the request above, or with the next open step when there is no request."
 }
 ```
 
@@ -66,3 +66,5 @@ The built-in prompts name a skill and little else. Which skills a phase uses, an
 ## Privacy and operations
 
 Stores the flow state (task URL, spec URL, previous session path) as a `flow` custom entry in the session file. Makes no network calls of its own.
+
+A phase that uses `{transcript}` writes the current session as plain text to `<os-tmpdir>/pi-flow/<session-id>.txt`. The file holds what the session file holds, minus thinking and the end of long tool results. Your OS clears its temp dir; pi-flow does not delete the file.

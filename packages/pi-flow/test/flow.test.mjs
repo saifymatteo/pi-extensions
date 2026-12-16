@@ -1,14 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import * as piCodingAgent from '@earendil-works/pi-coding-agent';
 import { loadExtension } from '../../../test/load-extension.mjs';
 
 function load(config) {
   const dir = mkdtempSync(join(tmpdir(), 'pi-flow-'));
   if (config) { mkdirSync(join(dir, 'extensions')); writeFileSync(join(dir, 'extensions', 'flow.json'), JSON.stringify(config)); }
-  const ext = loadExtension(new URL('../src/index.ts', import.meta.url), {}, { process: { ...process, env: { PI_CODING_AGENT_DIR: dir } } });
+  const ext = loadExtension(new URL('../src/index.ts', import.meta.url), { '@earendil-works/pi-coding-agent': piCodingAgent }, { process: { ...process, env: { PI_CODING_AGENT_DIR: dir } } });
   return { ext, dir };
 }
 
@@ -29,7 +30,7 @@ function host(ext, claim) {
   const ctx = () => ({
     ui, isIdle: () => true, model: { provider: 'claude-code', id: 'old' },
     modelRegistry: { find: (p, id) => KNOWN.has(`${p}/${id}`) ? { provider: p, id } : undefined, hasConfiguredAuth: () => true },
-    sessionManager: { getBranch: () => entries, getSessionFile: () => `/s/${log.filter(l => l[0] === 'new').length}.jsonl` },
+    sessionManager: { getBranch: () => entries, getSessionId: () => `id-${log.filter(l => l[0] === 'new').length}`, getSessionFile: () => `/s/${log.filter(l => l[0] === 'new').length}.jsonl` },
     newSession: async ({ setup, withSession }) => {
       entries = [];
       log.push(['new']);
@@ -54,7 +55,7 @@ function host(ext, claim) {
     instance = { handlers, commands };
   }
   bind();
-  return { log, ui, handlers: () => instance.handlers, state: () => entries.findLast(e => e.customType === 'flow')?.data,
+  return { log, ui, entries: () => entries, handlers: () => instance.handlers, state: () => entries.findLast(e => e.customType === 'flow')?.data,
     run: args => instance.commands.flow.handler(args, ctx()) };
 }
 
@@ -109,6 +110,23 @@ test('a phase without a model opens the new session on the current model and thi
   assert.deepEqual(h.log.slice(0, 3), [['new'], ['model', 'claude-code/old'], ['thinking', 'xhigh']]);
   assert.match(h.log[3][1], /^Continue\.\nPrevious session .*\/s\/0\.jsonl$/);
   assert.deepEqual(h.log[4], ['send', 'finish the tests']);
+});
+
+test('{transcript} writes the branch as plain text without thinking', async () => {
+  const h = host(load({ phases: { handoff: { prompt: '{args?}\nRead {transcript}' } } }).ext);
+  await h.run('handoff');
+  assert.match(h.log.at(-1)[1], /add a previous session/, 'an empty session has nothing to hand off');
+  h.entries().push(
+    { type: 'message', message: { role: 'user', content: 'make it faster', timestamp: 1 } },
+    { type: 'message', message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'secret plan' }, { type: 'text', text: 'Done: cache added.' }], timestamp: 2 } },
+  );
+  await h.run('handoff finish it');
+  const file = h.log.find(l => l[0] === 'flow')[1].match(/^Read (\S+)$/)[1];
+  const text = readFileSync(file, 'utf8');
+  rmSync(file);
+  assert.match(text, /\[User\]: make it faster/);
+  assert.match(text, /\[Assistant\]: Done: cache added\./);
+  assert.doesNotMatch(text, /secret plan/);
 });
 
 test('/flow bug keeps the report as typed; with no report nothing opens and /flow bug returns to the editor', async () => {
