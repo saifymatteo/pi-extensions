@@ -9,6 +9,7 @@
 ### Added
 
 - `{transcript}` in a phase prompt: the path of a temp file with the current session as plain text, without thinking and with long tool results cut. A handoff phase reads it instead of the much larger session file.
+- The README names the skills the built-in phases call (Matt Pocock's skills), what each phase intends, what they need, and how to use other skills.
 
 ## [0.2.0] - 2026-12-07
 

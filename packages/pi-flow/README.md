@@ -6,6 +6,28 @@
 
 `/flow <phase> [args]` runs one step of a plan → spec → implement → review workflow: it opens a new session, switches the model and thinking level, and sends the phase's prompt. The task and spec URLs carry over between phases, so you paste them once.
 
+## Skills
+
+The built-in phases call skills from [Matt Pocock's skills](https://github.com/mattpocock/skills). pi-flow does not ship them. Install them before you use the built-in phases:
+
+```sh
+npx skills add mattpocock/skills --skill grill-with-docs to-spec to-tickets implement-spec grilling domain-modeling tdd code-review setup-matt-pocock-skills
+```
+
+| Phase | Skill | Intended behaviour |
+| --- | --- | --- |
+| `grill` | `grill-with-docs` | Interviews you about the plan and writes ADRs and a glossary as it goes. |
+| `spec` | `to-spec` | Turns the planning talk into a spec on your issue tracker. |
+| `implement` | `implement-spec` | Builds the spec and its tickets on one branch, with one subagent for each ticket. |
+
+These skills need two more things:
+- **An issue tracker.** Run `/skill:setup-matt-pocock-skills` once per repo to choose one.
+- **Subagents.** `implement-spec` runs them, so install a Pi extension that provides them.
+
+The command also installs the skills these call (`grilling`, `domain-modeling`, `tdd`, `code-review`) and `setup-matt-pocock-skills`.
+
+To use other skills, change the phase's `prompt` in `flow.json` (see Settings). Name your own skill with `/skill:<name>`, or write the instructions in the prompt with no skill. `review`, `bug` and the `handoff` example use no skill.
+
 ## Running locally
 
 From the monorepo root:
