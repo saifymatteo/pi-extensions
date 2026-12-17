@@ -627,7 +627,7 @@ test("buildDelegateParams: empty fleet omits the enum (free-form, no empty-enum 
 
 test("buildDelegateParams: discovery/control actions include explicit Result retry", () => {
 	const params = buildDelegateParams(FLEET);
-	assert.deepEqual((params.properties.action as any).enum, ["list", "sessions", "cancel", "retry-delivery"]);
+	assert.deepEqual((params.properties.action as any).enum, ["list", "sessions", "cancel", "retry-delivery", "extend"]);
 });
 
 test("agentNameParam: description carries the valid names so models without enum support still see them", () => {
@@ -1315,8 +1315,7 @@ test("async delivery: sendMessage carries a custom run-result message with displ
 
 test("a message renderer is registered for the run-result message type", async () => {
 	const h = dispatchHarness();
-	assert.equal(h.renderers.length, 1);
-	assert.match(h.renderers[0].type, /run-result|orchestrator/i);
+	assert.deepEqual(h.renderers.map((r) => r.type), ["orchestrator-run-result", "orchestrator-budget-notice"]);
 	// The renderer works on a delivered message's details (smoke).
 	const component: any = h.renderers[0].fn(
 		{ customType: h.renderers[0].type, content: [{ type: "text", text: "x" }], display: true, details: { mode: "single", results: [singleResult({ completedNormally: true, exitCode: 0 })] } },
@@ -1853,4 +1852,89 @@ test("resume: only this session's own sub-session, single mode, one live continu
 		await h.execute({ agent: "scout", task: "blocking one", resume: "/sessions/blocking.jsonl" });
 		assert.equal(h.calls.length, 3, "a blocking tool result's session is ours too");
 	}
+});
+
+// ── Budget checkpoint (ADR-0023) ─────────────────────────────────────────────
+
+function checkpointHarness(depsOverride: Record<string, unknown> = {}) {
+	const runs: Array<{ options: any; extendCalls: number[]; complete(result: SingleResult): void }> = [];
+	const h = dispatchHarness(null, {
+		runAgent: (options: any) => new Promise<SingleResult>((complete) => {
+			const run = { options, extendCalls: [] as number[], complete };
+			options.registerExtend?.((turns: number) => {
+				run.extendCalls.push(turns);
+				return turns > 0 ? { ok: true, budget: 50 + turns, limit: 150 } : { ok: false, error: "turns must be a positive integer." };
+			});
+			runs.push(run);
+		}),
+		...depsOverride,
+	});
+	const checkpoint = { turns: 40, budget: 50, limit: 150, elapsedMs: 754_000, recentTools: [{ name: "bash", args: { command: "mise run check" } }, { name: "edit", args: { path: "lib/cart.dart" } }], recentText: "Step 3 tests pass; committing next." };
+	return { h, runs, checkpoint };
+}
+
+test("budget checkpoint: an async run pushes a steer notice with progress, and extend reaches the live run", async () => {
+	const { h, runs, checkpoint } = checkpointHarness();
+	await h.execute({ agent: "worker", task: "build the cart" });
+	assert.equal(typeof runs[0].options.onBudgetCheckpoint, "function");
+	runs[0].options.onBudgetCheckpoint(checkpoint);
+	const notice = h.sendCalls.at(-1)!;
+	assert.equal(notice.msg.customType, "orchestrator-budget-notice");
+	assert.deepEqual(notice.opts, { triggerTurn: true, deliverAs: "steer" });
+	const text = notice.msg.content[0].text;
+	assert.match(text, /Run \d+ — worker is at turn 40 of 50 \(13 min\)/);
+	assert.match(text, /bash command="mise run check"/);
+	assert.match(text, /edit path="lib\/cart\.dart"/);
+	assert.match(text, /Step 3 tests pass; committing next\./);
+	assert.match(text, /\{action: "extend", runId: \d+, turns: <n>\}.*limit 150/s);
+	const runId = notice.msg.details.runId;
+	const out = await h.execute({ action: "extend", runId, turns: 30 });
+	assert.equal(out.isError, undefined);
+	assert.match(out.content[0].text, new RegExp(`Run ${runId} budget is now 80 turns \\(limit 150\\)`));
+	assert.deepEqual(runs[0].extendCalls, [30]);
+	runs[0].complete(singleResult({ completedNormally: true, exitCode: 0 }));
+	await flushD();
+	await h.emit("session_shutdown");
+});
+
+test("budget checkpoint: extend explains a finished run, a bad turns value, and a missing run", async () => {
+	const { h, runs } = checkpointHarness();
+	await h.execute({ agent: "worker", task: "build the cart" });
+	const bad = await h.execute({ action: "extend", runId: 9999, turns: 5 });
+	assert.equal(bad.isError, true);
+	assert.match(bad.content[0].text, /No running run with id 9999.*resume/s);
+	const noTurns = await h.execute({ action: "extend", runId: 9999 });
+	assert.equal(noTurns.isError, true);
+	assert.match(noTurns.content[0].text, /requires \{action: "extend", runId: <number>, turns: <number>\}/);
+	runs[0].complete(singleResult({ completedNormally: true, exitCode: 0 }));
+	await flushD();
+	const finished = await h.execute({ action: "extend", runId: 9999, turns: 5 });
+	assert.match(finished.content[0].text, /resume/);
+	await h.emit("session_shutdown");
+});
+
+test("budget checkpoint: blocking runs and budgetCheckpoint: false get no notice", async () => {
+	for (const [params, deps] of [[{ async: false }, {}], [{}, { getBudgetCheckpoint: () => false }]] as const) {
+		const { h, runs } = checkpointHarness(deps);
+		const pending = h.execute({ agent: "worker", task: "build the cart", ...params });
+		await flushD();
+		assert.equal(runs[0].options.onBudgetCheckpoint, undefined);
+		runs[0].complete(singleResult({ completedNormally: true, exitCode: 0 }));
+		await pending;
+		await flushD();
+		await h.emit("session_shutdown");
+	}
+});
+
+test("budget checkpoint: the notice renders as one collapsed line and expands to the full text", () => {
+	const h = dispatchHarness();
+	const renderer = h.renderers.find((r) => r.type === "orchestrator-budget-notice");
+	assert.ok(renderer, "a renderer is registered for the notice");
+	const message = { content: [{ type: "text", text: "Run 4 — worker is at turn 40 of 50 (13 min).\n\nRecent tool calls:\n- bash" }], details: { runId: 4, agent: "worker", turns: 40, budget: 50 } };
+	const theme = { ...passthroughTheme, bg: (_c: string, t: string) => t };
+	const row = (expanded: boolean) => renderer!.fn(message, { expanded }, theme).children[0];
+	const collapsed = row(false).render(80);
+	assert.deepEqual(collapsed, ["⏳ Run 4 nearing budget (40/50) · worker"]);
+	const expanded = row(true).render(80).join("\n");
+	assert.match(expanded, /Recent tool calls/);
 });

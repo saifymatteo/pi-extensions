@@ -110,6 +110,9 @@ test("buildDelegateDeps: other config-backed deps also read the live config", ()
 	assert.equal(deps.getMaxTurns?.(), 10);
 	config = { ...config, maxTurns: 99 };
 	assert.equal(deps.getMaxTurns?.(), 99);
+	assert.equal(deps.getBudgetCheckpoint?.(), true);
+	config = { ...config, budgetCheckpoint: false };
+	assert.equal(deps.getBudgetCheckpoint?.(), false);
 });
 
 // ── Delegate deps wiring: child extension transport (ADR-0008) ─────────────
@@ -883,7 +886,7 @@ test("/orchestrator settings lists every simple key and saves into the selected 
 					}),
 			},
 		});
-		for (const key of ["enabled", "showFleetWidget", "async", "forwardParentPrompt", "childSessions", "maxTurns", "maxConcurrency", "maxQueuedRuns", "stallTimeoutMs"]) {
+		for (const key of ["enabled", "showFleetWidget", "async", "forwardParentPrompt", "childSessions", "maxTurns", "budgetCheckpoint", "maxConcurrency", "maxQueuedRuns", "stallTimeoutMs"]) {
 			assert.ok(ORCHESTRATOR_SETTINGS_FIELDS.some((field) => field.key === key), `${key} missing from /orchestrator settings`);
 		}
 		assert.match(frame, /Orchestrator settings · Global/);

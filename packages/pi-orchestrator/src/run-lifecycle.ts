@@ -1,6 +1,6 @@
 /** One live-session owner for admission, execution, cancellation and retained Results. */
 import { randomUUID } from "node:crypto";
-import type { SingleResult } from "./delegate.ts";
+import type { ExtendOutcome, SingleResult } from "./delegate.ts";
 import { resultVerdict, type Verdict } from "./verdict.ts";
 
 export type RunMode = "single" | "parallel" | "chain";
@@ -60,6 +60,7 @@ export interface RunWatcherStartInput {
 	start(opts: {
 		signal: AbortSignal;
 		registerKill(kill: () => void): void;
+		registerExtend(extend: (turns: number) => ExtendOutcome): void;
 		onProgress(progress: RunProgress): void;
 	}): Promise<SingleResult>;
 }
@@ -80,6 +81,8 @@ export interface RunWatcher {
 	entries(): Array<AcceptedRun & { elapsedMs: number; deliveryError?: string; verdict?: Verdict }>;
 	snapshot(): RunningTask[];
 	cancel(runId: number): { ok: true } | { ok: false; error: string };
+	/** Raise a running run's turn budget (ADR-0023). */
+	extend(runId: number, turns: number): ExtendOutcome;
 	abortAll(): void;
 	confirmDeliveries(deliveryIds: ReadonlySet<string>): void;
 	retryDelivery(runId: number): { ok: true } | { ok: false; error: string };
@@ -104,6 +107,7 @@ export function createRunWatcher(deps: RunWatcherDeps): RunWatcher {
 		acceptedAt: number;
 		controller: AbortController;
 		kill?: () => void;
+		extend?: (turns: number) => ExtendOutcome;
 		killIssued: boolean;
 		cancelled: boolean;
 		aborted: boolean;
@@ -218,6 +222,7 @@ export function createRunWatcher(deps: RunWatcherDeps): RunWatcher {
 							record.kill = handle;
 							if (record.cancelled || record.aborted) kill(record);
 						},
+						registerExtend: (handle) => { record.extend ??= handle; },
 						onProgress: (progress) => {
 							if (record.settled) return;
 							record.progress = { ...progress };
@@ -339,6 +344,14 @@ export function createRunWatcher(deps: RunWatcherDeps): RunWatcher {
 			}
 			publish();
 			return { ok: true };
+		},
+		extend(runId, turns) {
+			const record = records.get(runId);
+			if (!record || record.settled || !record.extend) {
+				return { ok: false, error: `No running run with id ${runId}. A finished Worker cannot be extended; pass its session path as \`resume\` instead.` };
+			}
+			try { return record.extend(turns); }
+			catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) }; }
 		},
 		abortAll() {
 			aborting = true;

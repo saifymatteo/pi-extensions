@@ -242,6 +242,8 @@ An invalid value warns once and falls back to inheritance. The shipped fleet com
 
 A per-agent frontmatter `maxTurns` overrides this config default; invalid runtime values fall back to the default.
 
+`budgetCheckpoint` (default `true`, experimental) sends the orchestrator a notice at 80% of an async run's budget, so it can call `{action: "extend", runId, turns}` before the wrap-up. Extensions stop at 3× the base budget. See [Budget checkpoint](usage.md#budget-checkpoint).
+
 `stallTimeoutMs` controls the wall-clock stall watchdog: any line a child writes to stdout resets the timer, and a child silent for this long is hard-killed and reported as failed with a `stall-timeout` reason, preserving output produced so far. There is no disable switch: to effectively disable it, set a huge value.
 
 ## Match custom and local extensions

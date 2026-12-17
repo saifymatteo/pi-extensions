@@ -202,6 +202,11 @@
       "type": "boolean",
       "description": "Default delegate dispatch mode. true returns an acceptance immediately and delivers the settled result later; false blocks for the final result. An explicit per-call async overrides this; chains always block regardless.",
       "default": true
+    },
+    "budgetCheckpoint": {
+      "type": "boolean",
+      "description": "Budget checkpoint (experimental). At 80% of an async subagent's turn budget, the orchestrator gets a notice with recent progress and can call delegate({action: \"extend\", runId, turns}), up to 3x the base budget. Without an answer the subagent wraps up at the budget as before. Blocking runs and chains get no notice.",
+      "default": true
     }
   },
   "additionalProperties": false

@@ -28,6 +28,7 @@ export interface OrchestratorConfig {
 	stallTimeoutMs: number;
 	childSessions: boolean;
 	async: boolean;
+	budgetCheckpoint: boolean;
 }
 
 export const DEFAULT_CONFIG: OrchestratorConfig = {
@@ -46,6 +47,7 @@ export const DEFAULT_CONFIG: OrchestratorConfig = {
 	stallTimeoutMs: 600_000,
 	childSessions: true,
 	async: true,
+	budgetCheckpoint: true,
 };
 
 /** `/orchestrator settings` fields: every simple key. Lists, maps and per-agent builtinFleet objects stay JSON-only. */
@@ -65,6 +67,8 @@ export const ORCHESTRATOR_SETTINGS_FIELDS = [
 		description: "Include the shipped agents. Saving here replaces a per-agent override object with on/off." },
 	{ key: "maxTurns", label: "Max turns", type: "number", integer: true, min: 1, default: DEFAULT_CONFIG.maxTurns,
 		description: "Default subagent turn budget; agent frontmatter maxTurns overrides it." },
+	{ key: "budgetCheckpoint", label: "Budget checkpoint", type: "boolean", default: DEFAULT_CONFIG.budgetCheckpoint,
+		description: "At 80% of an async subagent's turn budget, notify the orchestrator so it can extend the budget (up to 3x)." },
 	{ key: "maxConcurrency", label: "Max concurrency", type: "number", integer: true, min: 1, default: DEFAULT_CONFIG.maxConcurrency,
 		description: "Maximum subagents running at once." },
 	{ key: "maxQueuedRuns", label: "Max queued runs", type: "number", integer: true, min: 0, default: DEFAULT_CONFIG.maxQueuedRuns,

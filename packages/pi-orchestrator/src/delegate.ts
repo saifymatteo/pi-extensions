@@ -51,6 +51,14 @@ const PER_TASK_OUTPUT_CAP = 50 * 1024;
 const DEFAULT_MAX_TURNS = 50;
 /** Hard-kill grace margin past the soft-grace budget (ADR-0006). */
 const TURN_BUDGET_GRACE = 5;
+/** Budget checkpoint (ADR-0023): notice at this share of the budget; `extend`
+ *  can raise the budget up to LIMIT × the run's base budget. */
+const BUDGET_CHECKPOINT_SHARE = 0.8;
+const BUDGET_LIMIT_FACTOR = 3;
+const CHECKPOINT_TOOL_CALLS = 5;
+const CHECKPOINT_ARG_CHARS = 80;
+const CHECKPOINT_TEXT_CHARS = 400;
+const RUN_FINISHED = "The run has finished. Pass its session path as `resume` instead.";
 
 /** Max wait for one RPC command response during sub-session setup (ADR-0011).
  *  get_state/new_session answered in <1s in probes; setup is best-effort and
@@ -995,6 +1003,34 @@ export interface RunSingleAgentOptions {
 	/** Called with the child kill handle (SIGTERM + SIGKILL escalation) the
 	 *  moment the process exists — the run watcher's cancel/abort path. */
 	registerKill?: (kill: () => void) => void;
+	/** Budget checkpoint (ADR-0023): called once when the Worker finishes turn
+	 *  floor(80% of its budget), again after each extend. Omit to disable. */
+	onBudgetCheckpoint?: (checkpoint: BudgetCheckpoint) => void;
+	/** Called with the live run's extend handle the moment the process exists. */
+	registerExtend?: (extend: (turns: number) => ExtendOutcome) => void;
+}
+
+/** What the orchestrator sees at a budget checkpoint (ADR-0023). */
+export interface BudgetCheckpoint {
+	turns: number;
+	budget: number;
+	limit: number;
+	elapsedMs: number;
+	recentTools: Array<{ name: string; args: Record<string, string> }>;
+	recentText: string;
+}
+
+export type ExtendOutcome = { ok: true; budget: number; limit: number } | { ok: false; error: string };
+
+/** Cut each argument to a short preview so a heredoc cannot flood the notice. */
+function shortArgs(args: unknown): Record<string, string> {
+	const out: Record<string, string> = {};
+	if (!args || typeof args !== "object") return out;
+	for (const [key, value] of Object.entries(args)) {
+		const text = typeof value === "string" ? value : JSON.stringify(value) ?? String(value);
+		out[key] = truncateWithEllipsis(text, CHECKPOINT_ARG_CHARS);
+	}
+	return out;
 }
 
 export type RunAgent = (options: RunSingleAgentOptions) => Promise<SingleResult>;
@@ -1021,6 +1057,8 @@ export async function runSingleAgent(opts: RunSingleAgentOptions): Promise<Singl
 		sessionOpts,
 		registerKill,
 		resumeSession,
+		onBudgetCheckpoint,
+		registerExtend,
 	} = opts;
 	const agent = agents.find((a) => a.name === agentName);
 
@@ -1154,6 +1192,14 @@ export async function runSingleAgent(opts: RunSingleAgentOptions): Promise<Singl
 		let wasAborted = false;
 		let settled = false;
 		let budgetWarned = false;
+		// Budget checkpoint (ADR-0023): `budget` grows with extend, never past `limit`.
+		let budget = maxTurns;
+		const limit = maxTurns * BUDGET_LIMIT_FACTOR;
+		const checkpointFor = (value: number) => onBudgetCheckpoint ? Math.floor(value * BUDGET_CHECKPOINT_SHARE) : 0;
+		let checkpointAt = checkpointFor(budget);
+		const startedAt = Date.now();
+		const recentTools: BudgetCheckpoint["recentTools"] = [];
+		let recentText = "";
 
 		// Stall watchdog (ADR-0006): a child stalled mid-turn emits no events,
 		// so the turn budget never fires. Any stdout line resets lastEventAt;
@@ -1281,6 +1327,11 @@ export async function runSingleAgent(opts: RunSingleAgentOptions): Promise<Singl
 					currentResult.messages.push(msg);
 
 					if (msg.role === "assistant") {
+						for (const part of msg.content ?? []) {
+							if (part.type === "toolCall") recentTools.push({ name: part.name, args: shortArgs(part.arguments) });
+							if (part.type === "text" && part.text.trim()) recentText = part.text.trim().slice(-CHECKPOINT_TEXT_CHARS);
+						}
+						recentTools.splice(0, Math.max(0, recentTools.length - CHECKPOINT_TOOL_CALLS));
 						const call = [...(msg.content ?? [])].reverse().find((part) => part.type === "toolCall");
 						const usage = msg.usage;
 						if (usage) {
@@ -1316,9 +1367,22 @@ export async function runSingleAgent(opts: RunSingleAgentOptions): Promise<Singl
 						currentResult.usage.toolTurns++;
 					}
 
+					// Budget checkpoint (ADR-0023): the orchestrator may extend
+					// before the wrap-up; doing nothing keeps ADR-0006 as is.
+					if (checkpointAt > 0 && currentResult.usage.turns === checkpointAt && !budgetWarned) {
+						checkpointAt = 0;
+						try {
+							onBudgetCheckpoint?.({
+								turns: currentResult.usage.turns, budget, limit,
+								elapsedMs: Date.now() - startedAt,
+								recentTools: [...recentTools],
+								recentText,
+							});
+						} catch { /* A notice observer cannot own the child lifecycle. */ }
+					}
 					// Two-stage turn budget (ADR-0006): soft grace at the
 					// budget (once), hard kill after the grace margin.
-					if (currentResult.usage.turns === maxTurns && !budgetWarned) {
+					if (currentResult.usage.turns >= budget && !budgetWarned) {
 						budgetWarned = true;
 						// Tolerate rejection (e.g. agent not streaming anymore).
 						sendRpc(proc, {
@@ -1326,7 +1390,7 @@ export async function runSingleAgent(opts: RunSingleAgentOptions): Promise<Singl
 							message: "You are near your turn budget. Wrap up now and deliver your final answer.",
 						});
 					}
-					if (currentResult.usage.turns >= maxTurns + TURN_BUDGET_GRACE) {
+					if (currentResult.usage.turns >= budget + TURN_BUDGET_GRACE) {
 						stopStallWatchdog();
 						// First killer wins: buffered turn_end lines after a
 						// stall kill must not relabel the run as budget-exhausted.
@@ -1336,7 +1400,7 @@ export async function runSingleAgent(opts: RunSingleAgentOptions): Promise<Singl
 							currentResult.stopReason = "turn-budget-exhausted";
 							currentResult.errorMessage =
 								`Turn budget exhausted: hard-killed at turn ${currentResult.usage.turns} ` +
-								`(soft grace steered at turn ${maxTurns}, hard limit ${maxTurns + TURN_BUDGET_GRACE}). ` +
+								`(soft grace steered at turn ${budget}, hard limit ${budget + TURN_BUDGET_GRACE}). ` +
 								`Captured output up to this turn is preserved.`;
 							currentResult.completedNormally = false;
 						}
@@ -1395,6 +1459,18 @@ export async function runSingleAgent(opts: RunSingleAgentOptions): Promise<Singl
 				// A broken owner hook must not strand an already spawned child.
 				cancelChild();
 			}
+			try {
+				registerExtend?.((turns) => {
+					if (closed || settled || killing || wasAborted) return { ok: false, error: RUN_FINISHED };
+					if (budgetWarned) return { ok: false, error: `The wrap-up message was already sent at turn ${budget}. Let it report, then resume it.` };
+					if (!Number.isSafeInteger(turns) || turns < 1) return { ok: false, error: "turns must be a positive integer." };
+					if (budget >= limit) return { ok: false, error: `The turn budget is already at its limit of ${limit} turns.` };
+					budget = Math.min(limit, budget + turns);
+					const next = checkpointFor(budget);
+					checkpointAt = next > currentResult.usage.turns ? next : 0;
+					return { ok: true, budget, limit };
+				});
+			} catch { /* Extending is optional; the budget still applies. */ }
 
 			// Sub-session setup (ADR-0011), best-effort and strictly ordered
 			// before the prompt: pi materializes the session file lazily on the
@@ -1532,12 +1608,13 @@ export function buildDelegateParams(fleetNames: string[], asyncDefault: boolean 
 	return Type.Object({
 		action: Type.Optional(
 			Type.String({
-				enum: ["list", "sessions", "cancel", "retry-delivery"],
+				enum: ["list", "sessions", "cancel", "retry-delivery", "extend"],
 				description:
-					"Discovery/control actions: {action: 'list'} returns the current fleet; {action: 'sessions'} lists this session's persistent subagent sub-sessions; {action: 'cancel', runId} stops one queued/running run; {action: 'retry-delivery', runId} explicitly resubmits a retained Result (may duplicate a delayed message, never reruns the Worker). Use these instead of polling.",
+					"Discovery/control actions: {action: 'list'} returns the current fleet; {action: 'sessions'} lists this session's persistent subagent sub-sessions; {action: 'cancel', runId} stops one queued/running run; {action: 'retry-delivery', runId} explicitly resubmits a retained Result (may duplicate a delayed message, never reruns the Worker); {action: 'extend', runId, turns} raises a running Worker's turn budget after a budget notice. Use these instead of polling.",
 			}),
 		),
-		runId: Type.Optional(Type.Number({ description: "Run id (required for cancel and retry-delivery)" })),
+		runId: Type.Optional(Type.Number({ description: "Run id (required for cancel, retry-delivery and extend)" })),
+		turns: Type.Optional(Type.Number({ description: "Extra turns to add (extend only)" })),
 		async: Type.Optional(
 			Type.Boolean({
 				description: asyncDefault
@@ -1576,6 +1653,24 @@ export function buildDelegateParams(fleetNames: string[], asyncDefault: boolean 
 
 /** Custom-message type for async run deliveries (ADR-0014). */
 const RUN_RESULT_MESSAGE_TYPE = "orchestrator-run-result";
+/** Custom-message type for budget checkpoint notices (ADR-0023). */
+const BUDGET_NOTICE_MESSAGE_TYPE = "orchestrator-budget-notice";
+
+/** Model-facing text of a budget notice: progress evidence plus the choice. */
+function budgetNoticeText(runId: number, agent: string, c: BudgetCheckpoint): string {
+	const minutes = Math.round(c.elapsedMs / 60_000);
+	const tools = c.recentTools.map((call) => {
+		const args = Object.entries(call.args).map(([key, value]) => `${key}=${JSON.stringify(value)}`).join(" ");
+		return `- ${call.name}${args ? ` ${args}` : ""}`;
+	});
+	return [
+		`Run ${runId} — ${agent} is at turn ${c.turns} of ${c.budget} (${minutes} min).`,
+		`Recent tool calls:\n${tools.join("\n") || "- (none)"}`,
+		`Latest text:\n${c.recentText || "(none)"}`,
+		`To let it finish, call {action: "extend", runId: ${runId}, turns: <n>} (limit ${c.limit} turns). ` +
+			`To let it wrap up at turn ${c.budget}, do nothing.`,
+	].join("\n\n");
+}
 
 /**
  * Append the touched-files line (derived from the run's own messages) to
@@ -1651,6 +1746,9 @@ export interface DelegateDeps {
 	/** Persistent sub-sessions (orchestrator.jsonc `childSessions`, ADR-0011).
 	 *  Falls back to true (sessions on). */
 	getChildSessions?: () => boolean;
+	/** Budget checkpoint notices for async runs (orchestrator.jsonc
+	 *  `budgetCheckpoint`, ADR-0023). Falls back to true. */
+	getBudgetCheckpoint?: () => boolean;
 	/** Default dispatch mode (orchestrator.jsonc `async`, ADR-0016). true
 	 *  (default): a dispatch without an explicit `async` parameter returns an
 	 *  acceptance immediately; false: it blocks until the final result. The
@@ -1700,6 +1798,7 @@ export function buildDelegatePromptGuidelines(): string[] {
 		"Delegation is one level deep: subagents cannot delegate further.",
 		"Each subagent report opens with `done`, `question` or `blocked`: check a `done` claim before relying on it, settle a `question` yourself or ask the user, and answer `blocked` by unblocking it, re-planning, or reporting the evidence. To answer a `question` or unblock a `blocked`, pass its session path as `resume` with your reply as `task`, so the same agent continues with its context.",
 		"When a task is ambiguous, clarify with the user before dispatching.",
+		"A budget notice means a running subagent nears its turn limit. Extend it when its recent calls show progress (edits, test runs, commits); ignore the notice when it repeats itself or only reads. Decide yourself without asking the user.",
 	];
 }
 
@@ -1752,6 +1851,19 @@ export function registerDelegateTool(pi: any, deps: DelegateDeps): void {
 		limits: () => ({ maxConcurrency: deps.getMaxConcurrency?.() ?? 4, maxQueuedRuns: deps.getMaxQueuedRuns?.() ?? 32 }),
 	});
 	activeWatcher = watcher;
+
+	/** Push a budget notice (ADR-0023): a steer lands while the orchestrator is
+	 *  busy; triggerTurn wakes it when idle. Failures leave ADR-0006 in charge. */
+	function sendBudgetNotice(runId: number, agent: string, checkpoint: BudgetCheckpoint): void {
+		try {
+			pi.sendMessage?.({
+				customType: BUDGET_NOTICE_MESSAGE_TYPE,
+				content: [{ type: "text" as const, text: budgetNoticeText(runId, agent, checkpoint) }],
+				display: true,
+				details: { runId, agent, turns: checkpoint.turns, budget: checkpoint.budget },
+			}, { triggerTurn: true, deliverAs: "steer" });
+		} catch { /* No notice: the wrap-up still runs at the budget. */ }
+	}
 
 	/** Session files named in this parent's own delegate Results (async pushes and
 	 *  blocking tool results). The proof for `resume`: the sub-session header link
@@ -1865,11 +1977,11 @@ export function registerDelegateTool(pi: any, deps: DelegateDeps): void {
 	// forwards. Purple customMessageBg keeps it visually distinct from synchronous
 	// delegate tool rows.
 	class RunResultRow {
-		private expanded: boolean;
+		protected expanded: boolean;
 		private cachedWidth?: number;
 		private cachedLines?: readonly string[];
-		private message: any;
-		private theme: any;
+		protected message: any;
+		protected theme: any;
 
 		constructor(message: any, theme: any, expanded = false) {
 			this.message = message;
@@ -1962,6 +2074,25 @@ export function registerDelegateTool(pi: any, deps: DelegateDeps): void {
 		return box;
 	});
 
+	// Budget notice row (ADR-0023): one collapsed line; click or ctrl+o shows the
+	// full text the model sees.
+	class BudgetNoticeRow extends RunResultRow {
+		render(width: number): readonly string[] {
+			const d = this.message?.details ?? {};
+			const theme = this.theme;
+			const header = `${theme.fg("warning", "⏳")} ${theme.fg("toolTitle", theme.bold(`Run ${d.runId ?? "?"} nearing budget (${d.turns ?? "?"}/${d.budget ?? "?"})`))}` +
+				theme.fg("dim", ` · ${d.agent ?? "?"}`);
+			if (!this.expanded) return capRunResultLines(header, MAX_RUN_RESULT_LINES, width, theme);
+			const text = this.message?.content?.[0]?.text ?? "";
+			return new Text(`${header}\n\n${text}`, 0, 0).render(width);
+		}
+	}
+	pi.registerMessageRenderer?.(BUDGET_NOTICE_MESSAGE_TYPE, (message: any, options: any, theme: any) => {
+		const box = new Box(options?.outputPad, 1, (t: string) => theme.bg("customMessageBg", t));
+		box.addChild(new BudgetNoticeRow(message, theme, options?.expanded === true));
+		return box;
+	});
+
 	// ESC kill for async children (ADR-0014): pi exposes no abort event, but an
 	// aborted turn's final assistant message carries stopReason "aborted". ESC
 	// while the orchestrator streams therefore kills the whole fleet (blocking
@@ -2022,6 +2153,17 @@ export function registerDelegateTool(pi: any, deps: DelegateDeps): void {
 					details: details("single"),
 				};
 			}
+			if (params?.action === "extend") {
+				if (!Number.isSafeInteger(params.runId) || params.runId < 1 || !Number.isSafeInteger(params.turns) || params.turns < 1) {
+					return error('extend requires {action: "extend", runId: <number>, turns: <number>}, both positive integers. The run id is in the budget notice.');
+				}
+				const out = watcher.extend(params.runId, params.turns);
+				if (out.ok === false) return error(`extend failed: ${out.error}`);
+				return {
+					content: [{ type: "text", text: `Run ${params.runId} budget is now ${out.budget} turns (limit ${out.limit}). A new notice comes near the new budget.` }],
+					details: details("single"),
+				};
+			}
 			if (params?.action) return error(`Unknown action: ${params.action}.`);
 
 			const hasChain = Array.isArray(params?.chain) && params.chain.length > 0;
@@ -2057,7 +2199,7 @@ export function registerDelegateTool(pi: any, deps: DelegateDeps): void {
 				return {
 					runId, agent: task.agent, task: task.task, mode,
 					widgetKey: fleetKey(runId, mode, index), pushResult: !!asyncMode,
-					start: ({ signal: ownedSignal, registerKill, onProgress }) => runAgentCall({
+					start: ({ signal: ownedSignal, registerKill, registerExtend, onProgress }) => runAgentCall({
 						defaultCwd: deps.getCwd(), dispatchDefaults, agents,
 						agentName: task.agent, task: task.task,
 						maxTurns: agent.maxTurns ?? deps.getMaxTurns?.() ?? DEFAULT_MAX_TURNS,
@@ -2069,6 +2211,11 @@ export function registerDelegateTool(pi: any, deps: DelegateDeps): void {
 						makeDetails: (results) => details(mode, results),
 						sessionOpts: { persist: deps.getChildSessions?.() ?? true, parentSessionFile: deps.getParentSessionFile?.(ctx) },
 						resumeSession,
+						// Notices only for async runs: a blocking caller waits inside
+						// the tool call and cannot answer (ADR-0023).
+						...(asyncMode && (deps.getBudgetCheckpoint?.() ?? true)
+							? { registerExtend, onBudgetCheckpoint: (checkpoint: BudgetCheckpoint) => sendBudgetNotice(runId, task.agent, checkpoint) }
+							: {}),
 					}),
 				};
 			};

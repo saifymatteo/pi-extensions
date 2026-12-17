@@ -146,8 +146,14 @@ test("loadConfig: missing file yields full defaults", () => {
 			stallTimeoutMs: 600000,
 			childSessions: true,
 			async: true,
+			budgetCheckpoint: true,
 		});
 	});
+});
+
+test("loadConfig: budgetCheckpoint accepts only booleans", () => {
+	withConfigFile({ budgetCheckpoint: false }, () => assert.equal(loadConfig().budgetCheckpoint, false));
+	withConfigFile({ budgetCheckpoint: "false" }, () => assert.equal(loadConfig().budgetCheckpoint, true));
 });
 
 test("loadConfig: showFleetWidget defaults to true and accepts only booleans", () => {

@@ -288,6 +288,8 @@ export function buildDelegateDeps(getConfig: () => OrchestratorConfig, onIdle: (
 		getCwd: () => process.cwd(),
 		getSignal: () => undefined,
 		getMaxTurns: () => getConfig().maxTurns,
+		// Budget notices for async runs (ADR-0023).
+		getBudgetCheckpoint: () => getConfig().budgetCheckpoint,
 		getMaxConcurrency: () => getConfig().maxConcurrency,
 		getMaxQueuedRuns: () => getConfig().maxQueuedRuns,
 		getStallTimeoutMs: () => getConfig().stallTimeoutMs,

@@ -51,10 +51,20 @@ These actions never launch Workers:
 | `{action: "sessions"}` | List the current parent's persistent subagent transcripts, newest first. |
 | `{action: "cancel", runId}` | Cancel one run, including queued work; its cancelled outcome is still returned or delivered. |
 | `{action: "retry-delivery", runId}` | Explicitly resubmit a retained async outcome, never rerun the Worker. An earlier ambiguous submission may cause duplicates; confirmed insertion is never resent. |
+| `{action: "extend", runId, turns}` | Raise a running Worker's turn budget after a [budget notice](#budget-checkpoint), up to 3× its base budget. |
 
 ## Report verdict
 
 Every Worker, custom agents included, is told to open its final message with one word on its own line: `done`, `question` or `blocked`. The word shows after the run status in the delivered Result header (`✓ Run 3 — worker — completed · blocked`), and in the fleet widget and the Atelier panel while the Result is retained. The orchestrator is told to check a `done`, settle or escalate a `question`, and unblock or re-plan a `blocked`. A report without the word keeps the plain header.
+
+## Budget checkpoint
+
+Experimental ([ADR-0023](adr/0023-budget-checkpoint.md)). When an async Worker reaches 80% of its turn budget (turn 40 of 50 by default), the orchestrator gets a notice. The notice names the run, the turns used, the elapsed time, the last 5 tool calls with their arguments, and the end of the Worker's latest text. The transcript shows it as one line, `⏳ Run 4 nearing budget (40/50)`; click or ctrl+o expands it.
+
+- The Worker keeps running. If the orchestrator does nothing, the Worker wraps up at the budget as before.
+- `{action: "extend", runId, turns}` raises the budget. A new notice comes at 80% of the new budget. The total stops at 3× the base budget; the hard kill stays 5 turns past the current budget.
+- `extend` after the wrap-up message or on a finished run is refused; resume the Worker instead.
+- Blocking runs and chains get no notice. Set `budgetCheckpoint: false` to turn notices off.
 
 ## Resume
 

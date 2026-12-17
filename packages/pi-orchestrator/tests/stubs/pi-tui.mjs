@@ -42,6 +42,9 @@ export class Text {
 	constructor(text) {
 		this.text = text;
 	}
+	render() {
+		return String(this.text).split("\n");
+	}
 }
 export class Box {
 	constructor() {

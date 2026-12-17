@@ -23,6 +23,15 @@ const assistant = (text) => ({
 });
 const partial = () => emit({ type: "message_end", message: assistant("partial output") });
 const turn = () => emit({ type: "turn_end", message: { role: "assistant", content: [{ type: "toolCall", name: "read", id: "t", arguments: {} }] } });
+let longTurns = 0;
+let longTimer;
+/** One full Worker turn: text plus a bash call, then its turn_end. */
+const longTurn = () => {
+	longTurns++;
+	const message = { ...assistant(`working on step ${longTurns}`), content: [{ type: "text", text: `working on step ${longTurns}` }, { type: "toolCall", name: "bash", id: `b${longTurns}`, arguments: { command: `npm test -- step-${longTurns}` } }] };
+	emit({ type: "message_end", message });
+	emit({ type: "turn_end", message });
+};
 setInterval(() => {}, 1000);
 save();
 if (scenario === "early-exit") {
@@ -60,6 +69,12 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
 	} else if (command.type === "steer") {
 		emit({ type: "response", id: command.id, success: true });
 		if (scenario === "budget") for (let i = 0; i < 5; i++) turn();
+		if (scenario === "long") {
+			clearInterval(longTimer);
+			audit.turnsAtSteer = longTurns;
+			save();
+			emit({ type: "agent_settled" });
+		}
 	} else if (command.type === "prompt") {
 		if (scenario === "rejected") {
 			emit({ type: "response", id: command.id, success: false, error: "fixture rejection" });
@@ -69,6 +84,11 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
 		if (scenario === "malformed") process.stdout.write('not json\nnull\n42\n{"broken":\n');
 		partial();
 		if (scenario === "cancel" || scenario === "ignore-term" || scenario === "stall") return;
+		if (scenario === "long") {
+			// Keep working, one turn every 30 ms, until the wrap-up steer arrives.
+			longTimer = setInterval(longTurn, 30);
+			return;
+		}
 		if (scenario === "noise") {
 			let n = 0;
 			const timer = setInterval(() => {

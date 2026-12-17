@@ -202,6 +202,51 @@ test("real child: budget steers once, allows five grace turns, then kills with p
 	h.assertClean();
 });
 
+test("real child: budget checkpoint at 80% shows recent work; extend clamps to 3x and moves the wrap-up", { timeout: 8000 }, async (t) => {
+	const checkpoints: any[] = [];
+	const outcomes: unknown[] = [];
+	let extend: ((turns: number) => unknown) | undefined;
+	const h = harness(t, "long", {
+		maxTurns: 5,
+		registerExtend: (fn) => { extend = fn; },
+		onBudgetCheckpoint: (checkpoint) => {
+			checkpoints.push(checkpoint);
+			if (checkpoints.length === 1) outcomes.push(extend!(100), extend!(1));
+		},
+	});
+	const result = await runSingleAgent(h.options);
+	assert.deepEqual(checkpoints.map((c) => [c.turns, c.budget, c.limit]), [[4, 5, 15], [12, 15, 15]]);
+	assert.deepEqual(outcomes, [
+		{ ok: true, budget: 15, limit: 15 },
+		{ ok: false, error: "The turn budget is already at its limit of 15 turns." },
+	]);
+	const first = checkpoints[0];
+	assert.deepEqual(first.recentTools.map((c: any) => c.name), ["bash", "bash", "bash", "bash"]);
+	assert.deepEqual(first.recentTools.at(-1).args, { command: "npm test -- step-4" });
+	assert.equal(first.recentText, "working on step 4");
+	assert.equal(typeof first.elapsedMs, "number");
+	const steeredAt = h.audit().turnsAtSteer;
+	assert.ok(steeredAt >= 15 && steeredAt <= 16, `wrap-up moved to the extended budget, got turn ${steeredAt}`);
+	assert.equal(result.completedNormally, true);
+	assert.match(String((extend!(5) as any).error), /finished.*resume/);
+	h.assertClean();
+});
+
+test("real child: extend after the wrap-up steer is refused", { timeout: 8000 }, async (t) => {
+	let extend: ((turns: number) => unknown) | undefined;
+	const lateOutcomes: unknown[] = [];
+	const h = harness(t, "budget", {
+		maxTurns: 1,
+		registerExtend: (fn) => { extend = fn; },
+		onProgress: ({ turns }) => { if (turns === 1) lateOutcomes.push(extend!(5)); },
+	});
+	const result = await runSingleAgent(h.options);
+	assert.equal(result.stopReason, "turn-budget-exhausted", "a refused extend leaves the ADR-0006 hard kill in place");
+	assert.match(String((lateOutcomes[0] as any)?.error), /wrap-up message was already sent/);
+	assert.match(String((extend!(5) as any).error), /finished.*resume/);
+	h.assertClean();
+});
+
 test("real child: idempotent cancellation escalates ignored SIGTERM after 3 seconds", { timeout: 8000, skip: process.platform === "win32" ? "Windows terminates SIGTERM immediately" : false }, async (t) => {
 	let kill: (() => void) | undefined;
 	let cancelledAt = 0;

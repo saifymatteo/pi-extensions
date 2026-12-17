@@ -4,6 +4,10 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+### Added
+
+- pi-orchestrator: budget checkpoint (experimental). At 80% of an async Worker's turn budget, the orchestrator gets a notice with recent progress and can extend the budget with `{action: "extend", runId, turns}`, up to 3× the base.
+
 ## [0.1.43] - 2026-12-16
 
 ### Added

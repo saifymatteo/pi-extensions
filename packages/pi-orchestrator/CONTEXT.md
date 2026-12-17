@@ -79,6 +79,12 @@ The maximum number of assistant turns a subagent may spend on a delegation befor
 ### Soft grace
 The warning stage of the Turn budget: when a Worker reaches the budget, it is told to wrap up and finish rather than being cut off immediately.
 
+### Budget checkpoint
+A notice to the Orchestrator at 80% of an async Worker's Turn budget, with the Worker's recent tool calls and text. The Orchestrator may Extend the budget or ignore the notice; ignoring it leaves Soft grace unchanged (see ADR-0023).
+
+### Extend
+Raising a running Worker's Turn budget in answer to a Budget checkpoint, up to 3× the base budget. Distinct from Resume, which continues a Worker that has already finished.
+
 ### Hard kill
 The abort stage of the Turn budget: once the grace margin past the budget is spent, the Worker is terminated and the run is reported as failed with a turn-budget-exhausted reason, plus whatever output it produced so far.
 

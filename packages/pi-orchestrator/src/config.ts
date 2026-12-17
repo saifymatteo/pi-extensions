@@ -234,6 +234,7 @@ export function loadConfig(cwd: string = process.cwd()): OrchestratorConfig {
 			childSessions:
 				typeof raw.childSessions === "boolean" ? raw.childSessions : DEFAULT_CONFIG.childSessions,
 			async: typeof raw.async === "boolean" ? raw.async : DEFAULT_CONFIG.async,
+			budgetCheckpoint: typeof raw.budgetCheckpoint === "boolean" ? raw.budgetCheckpoint : DEFAULT_CONFIG.budgetCheckpoint,
 			stallTimeoutMs: parseStallTimeoutMs(raw.stallTimeoutMs) ?? DEFAULT_CONFIG.stallTimeoutMs,
 		};
 	} catch {
