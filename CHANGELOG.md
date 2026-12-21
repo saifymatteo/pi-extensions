@@ -4,9 +4,15 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+## [0.1.44] - 2026-12-21
+
 ### Added
 
 - pi-orchestrator: budget checkpoint (experimental). At 80% of an async Worker's turn budget, the orchestrator gets a notice with recent progress and can extend the budget with `{action: "extend", runId, turns}`, up to 3× the base.
+
+### Fixed
+
+- pi-atelier: `/reload` in fullscreen mode no longer fails with `undefined is not an object (evaluating 'this.focusedComponent')`.
 
 ## [0.1.43] - 2026-12-16
 

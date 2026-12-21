@@ -4,6 +4,8 @@ Release notes are recorded from 0.20.1 onward. Earlier fork and upstream history
 
 ## [Unreleased]
 
+## [0.22.4] - 2026-12-21
+
 ### Fixed
 
 - `/reload` in fullscreen mode no longer fails with `undefined is not an object (evaluating 'this.focusedComponent')`. Pi kept a cached copy of the Atelier overlay wrapper after Atelier was disposed. That stale wrapper now forwards the call to the current method.

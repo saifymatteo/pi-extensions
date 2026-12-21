@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-21
+
 ### Added
 
 - Budget checkpoint (experimental): at 80% of an async Worker's turn budget, the orchestrator gets a notice with the Worker's recent tool calls and text. It can call `{action: "extend", runId, turns}` to raise the budget, up to 3× the base. Without an answer the Worker wraps up at the budget as before. Turn it off with `budgetCheckpoint: false`.
