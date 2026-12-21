@@ -28,6 +28,23 @@ type SelectionColumns = (
 ) => { start: number; end: number };
 type ApplySelection = (screen: string[], layout?: unknown) => string[];
 
+/**
+ * Pi's stable TUI reference caches the method it first reads, so a disposed
+ * adapter can still be called after `/reload`. Forward that call to the
+ * renderer's current method (a newer adapter or Pi's own), never to `wrapper`.
+ */
+function callCurrent<K extends "render" | "showOverlay" | "hideOverlay">(
+	renderer: TUI,
+	property: K,
+	wrapper: unknown,
+	base: TUI[K],
+	args: unknown[],
+): ReturnType<TUI[K]> {
+	const current = Reflect.get(renderer, property, renderer) as unknown;
+	const method = typeof current === "function" && current !== wrapper ? current : base;
+	return Reflect.apply(method as (...values: unknown[]) => unknown, renderer, args) as ReturnType<TUI[K]>;
+}
+
 interface FullscreenSelectionAdapterState {
 	owner: object;
 	baseSelectionColumns: SelectionColumns;
@@ -196,11 +213,16 @@ export function createSplitPaneController(options: SplitPaneControllerOptions = 
 		const baseRender = findPrototypeRender(tui);
 		if (!baseRender) return;
 		adaptedTui[PI_084_REGULAR_RENDER_ADAPTER] = { owner: adapterOwner, baseRender };
-		adaptedTui.render = (width: number) => {
+		const renderer = tui;
+		const render = function (this: TUI | undefined, width: number): ReturnType<TUI["render"]> {
+			if (adaptedTui[PI_084_REGULAR_RENDER_ADAPTER]?.owner !== adapterOwner) {
+				return callCurrent(this ?? renderer, "render", render, baseRender, [width]);
+			}
 			reconcileResizeWidth(width);
 			const sidebar = effectiveSidebarWidth(width);
-			return Reflect.apply(baseRender, tui, [sidebar > 0 ? width - sidebar : width]);
+			return Reflect.apply(baseRender, renderer, [sidebar > 0 ? width - sidebar : width]);
 		};
+		adaptedTui.render = render;
 	};
 
 	const restoreRegularRenderAdapter = () => {
@@ -335,9 +357,17 @@ export function createSplitPaneController(options: SplitPaneControllerOptions = 
 			baseShowOverlay,
 			baseHideOverlay,
 		};
-		adaptedTui.showOverlay = (component, overlayOptions) => {
-			const state = adaptedTui[PI_084_FULLSCREEN_OVERLAY_ADAPTER];
-			const base = state?.owner === adapterOwner ? state.baseShowOverlay : baseShowOverlay;
+		const renderer = tui;
+		const isLive = () => adaptedTui[PI_084_FULLSCREEN_OVERLAY_ADAPTER]?.owner === adapterOwner;
+		const showOverlay = function (
+			this: TUI | undefined,
+			component: Component,
+			overlayOptions?: OverlayOptions,
+		): OverlayHandle {
+			if (!isLive()) {
+				return callCurrent(this ?? renderer, "showOverlay", showOverlay, baseShowOverlay, [component, overlayOptions]);
+			}
+			const base = baseShowOverlay;
 			if (enabled && overlayOptions === overlayLayout && isPiFullscreenRenderer()) {
 				fullscreenSidebarComponent = component;
 				fullscreenSidebarHidden = false;
@@ -347,7 +377,7 @@ export function createSplitPaneController(options: SplitPaneControllerOptions = 
 				// actual Sidebar is rendered by the fullscreen HStack. Pi therefore
 				// sees no visible overlay and can scope selection to the transcript
 				// ScrollView instead of the composed terminal screen.
-				const handle = Reflect.apply(base, tui, [
+				const handle = Reflect.apply(base, renderer, [
 					component,
 					{ ...overlayOptions, visible: () => false },
 				]) as OverlayHandle;
@@ -379,13 +409,12 @@ export function createSplitPaneController(options: SplitPaneControllerOptions = 
 					getBounds: () => handle.getBounds?.(),
 				};
 			}
-			return Reflect.apply(base, tui, [component, overlayOptions]);
+			return Reflect.apply(base, renderer, [component, overlayOptions]);
 		};
-		adaptedTui.hideOverlay = () => {
-			const state = adaptedTui[PI_084_FULLSCREEN_OVERLAY_ADAPTER];
-			const base = state?.owner === adapterOwner ? state.baseHideOverlay : baseHideOverlay;
-			const hadVisibleOverlay = tui?.hasOverlay() ?? false;
-			Reflect.apply(base, tui, []);
+		const hideOverlay = function (this: TUI | undefined): void {
+			if (!isLive()) return callCurrent(this ?? renderer, "hideOverlay", hideOverlay, baseHideOverlay, []);
+			const hadVisibleOverlay = renderer.hasOverlay();
+			Reflect.apply(baseHideOverlay, renderer, []);
 			if (!hadVisibleOverlay && fullscreenSidebarComponent) {
 				enabled = false;
 				clearFullscreenSidebar();
@@ -393,6 +422,8 @@ export function createSplitPaneController(options: SplitPaneControllerOptions = 
 				tui?.requestRender();
 			}
 		};
+		adaptedTui.showOverlay = showOverlay;
+		adaptedTui.hideOverlay = hideOverlay;
 	};
 
 	const restoreFullscreenOverlayAdapter = () => {

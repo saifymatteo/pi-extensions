@@ -495,6 +495,27 @@ describe("Pi 0.84 split layout", () => {
 		expect((renderer as unknown as { layoutRoot: unknown }).layoutRoot).toBe(originalRoot);
 	});
 
+	it("keeps a cached showOverlay callable after disposal (/reload)", () => {
+		const terminal = { columns: 120, rows: 36, write: vi.fn(), hideCursor: vi.fn(), showCursor: vi.fn() };
+		const renderer = new TuiAltScreen(terminal as never);
+		renderer.requestRender = vi.fn();
+		const split = disposeAfterTest(createSplitPaneController());
+		split.attach(stableTuiReference(() => renderer));
+		split.show();
+		// Pi's TUI reference caches the first method it reads and calls it on the renderer.
+		const cachedShow = renderer.showOverlay;
+		const cachedHide = renderer.hideOverlay;
+		expect(cachedShow).not.toBe(Object.getPrototypeOf(renderer).showOverlay);
+
+		split.dispose();
+
+		const component = { render: () => ["x"], invalidate() {} };
+		const handle = Reflect.apply(cachedShow, renderer, [component, { nonCapturing: true }]);
+		expect(renderer.hasOverlay()).toBe(true);
+		handle.hide();
+		expect(() => Reflect.apply(cachedHide, renderer, [])).not.toThrow();
+	});
+
 	it("reconciles replaced fullscreen renderers after hide and show", () => {
 		const createRenderer = () => {
 			const renderer = new TuiAltScreen({ columns: 120, rows: 36, write: vi.fn() } as never);
