@@ -4,8 +4,8 @@
 // ctrl+o (app.tools.expand) still expands/collapses everything. Child rows show
 // tool-kind icons and explicit status; calls running for 1s stay visible even
 // when the parent is folded. Custom renderers keep their styling and chips.
-// Cards have no background fill. Parent-aligned Skills, failure and presented
-// image rows (TOP_LEVEL_RESULTS) follow the children in call order and remain
+// Cards have no background fill. Parent-aligned Skills, failure, presented
+// image and ask_user answer rows (TOP_LEVEL_RESULTS) follow the children in call order and remain
 // visible when folded. Running rows sit last at the same
 // inset, with five live output lines; their full view opens independently.
 // Image results have independent disclosure rows alongside tools, not nested
@@ -427,7 +427,17 @@ type GroupCall = { id: string; name: string; skill?: boolean; skills: string[]; 
 type Group = { head: string; calls: GroupCall[]; members: string[] };
 
 // Tools whose successful result is a top-level row of the card, visible when folded.
-const TOP_LEVEL_RESULTS = new Set(["present"]);
+// ask_user and wait_for_answers are here so the user's answers stay findable.
+const TOP_LEVEL_RESULTS = new Set(["present", "ask_user", "wait_for_answers"]);
+
+// Dim text after "<tool>: " on a top-level row header.
+function topRowSubject(state: { args?: RenderArgs; toolName?: string }): string {
+	const args = state.args ?? {};
+	if (typeof args.path === "string") return shortenPath(args.path);
+	if (typeof args.title === "string" && args.title) return args.title;
+	if (Array.isArray(args.questions)) return `${args.questions.length} question${args.questions.length === 1 ? "" : "s"}`;
+	return state.toolName === "wait_for_answers" ? "answers" : state.toolName ?? "tool";
+}
 
 function imageBlocks(content: unknown): ImageBlock[] {
 	return Array.isArray(content) ? content.filter((block): block is ImageBlock =>
@@ -510,6 +520,8 @@ const GROUP_LABELS: Record<string, [string, string, string]> = {
 	find: ["searched", "pattern", "patterns"],
 	ls: ["listed", "directory", "directories"],
 	codemode: ["ran", "script", "scripts"],
+	ask_user: ["asked", "question form", "question forms"],
+	wait_for_answers: ["collected", "answer batch", "answer batches"],
 };
 const OTHER_LABEL: [string, string, string] = ["called", "tool", "tools"];
 
@@ -707,7 +719,7 @@ export default function (pi: ExtensionAPI) {
 		executionStarted?: boolean; revealed?: boolean; timer?: ReturnType<typeof setTimeout>;
 		makeResult?: () => CallComponent; resultDirty?: boolean; images?: ImageState[]; showImages?: boolean;
 		args?: RenderArgs; toolName?: string; hasText?: boolean; customResult?: boolean;
-		skillRow?: Text; topRow?: CallComponent; topOpen?: boolean };
+		skillRow?: Text; topRow?: CallComponent; topOpen?: boolean; receipt?: boolean };
 	const rows = new Map<string, Row>();
 	const skillLabels = new WeakMap<Text, string>();
 	const pendingHeads = new Set<string>();
@@ -876,7 +888,7 @@ export default function (pi: ExtensionAPI) {
 		let shown = 0;
 		for (const call of group.calls) {
 			const state = rows.get(call.id);
-			if (state && isTopLevel(state)) { shown++; continue; }
+			if (state && isTopLevel(state)) { if (call.name === "present") shown++; else names.push(call.name); continue; }
 			const count = state?.images?.length ?? call.images ?? 0;
 			images += count;
 			if (!call.skill && (!count || (call.name !== "read" && ((state?.hasText ?? call.hasText) || state?.customResult)))) names.push(call.name);
@@ -926,7 +938,7 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	function isTopLevel(state: Row): boolean {
-		return TOP_LEVEL_RESULTS.has(state.toolName ?? "") && !state.isPartial && !state.isError;
+		return TOP_LEVEL_RESULTS.has(state.toolName ?? "") && !state.isPartial && !state.isError && !state.receipt;
 	}
 
 	// A top-level result: a header that folds it (open by default), then the
@@ -936,9 +948,8 @@ export default function (pi: ExtensionAPI) {
 		state.topOpen ??= true;
 		return state.topRow ??= disclosure({
 			render(width) {
-				const path = typeof state.args?.path === "string" ? shortenPath(state.args.path) : state.toolName ?? "tool";
 				const lines = [truncateToWidth(theme.fg("warning", theme.bold(state.topOpen ? "\uf0d7" : "\uf0da")) + " "
-					+ theme.fg("accent", theme.bold(`${state.toolName}: `)) + theme.fg("dim", path), width, "…")];
+					+ theme.fg("accent", theme.bold(`${state.toolName}: `)) + theme.fg("dim", topRowSubject(state)), width, "…")];
 				if (state.topOpen) {
 					if (state.resultDirty && state.makeResult) { state.result = state.makeResult(); state.resultDirty = false; }
 					lines.push(...(state.result?.render(width) ?? []));
@@ -946,6 +957,14 @@ export default function (pi: ExtensionAPI) {
 				return lines;
 			},
 			invalidate: () => state.result?.invalidate(),
+			// Below the header line, clicks go to the result first (ask_user's
+			// picture rows); anything it does not handle folds the row.
+			handleMouse(event) {
+				if (!state.topOpen || event.y < 1) return undefined;
+				const handled = state.result?.handleMouse?.({ ...event, y: event.y - 1, height: event.height - 1 });
+				if (handled?.handled) invalidators.get(id)?.();
+				return handled;
+			},
 		}, () => {
 			state.topOpen = !state.topOpen;
 			invalidators.get(id)?.();
@@ -1223,6 +1242,8 @@ export default function (pi: ExtensionAPI) {
 				state.toolName = toolName;
 				state.hasText = !!allText(result).trim();
 				state.customResult = !!base?.renderResult;
+				// A background ask_user receipt holds no answers; it stays a folded child.
+				state.receipt = (result.details as { status?: unknown } | undefined)?.status === "queued";
 				state.images = imageBlocks(result.content)
 					.map((source, index) => {
 						const previous = state.images?.[index];

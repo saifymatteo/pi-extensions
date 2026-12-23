@@ -4,6 +4,10 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+### Changed
+
+- `ask_user` and `wait_for_answers` results are top-level rows of the card, so answers stay visible when the card is folded. The `ask_user` row header shows the form title or the question count. The card summary counts them as "asked N question forms" and "collected N answer batches". Clicks on a top-level result go to the result first, so `ask_user` picture rows open on click. A background `ask_user` receipt holds no answers, so it stays folded.
+
 ## [0.1.10] - 2026-12-09
 
 ### Fixed

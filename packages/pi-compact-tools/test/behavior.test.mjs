@@ -130,6 +130,8 @@ test('consecutive tool-only assistant messages still share one card', t => {
   assert.equal(h.render('second'), '');
 });
 
+const PNG_1PX = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
 test('top-level rows follow call order: skills, failures and presented images', t => {
   const hooks = {};
   const branch = [];
@@ -146,20 +148,37 @@ test('top-level rows follow call order: skills, failures and presented images', 
     ['b1', 'bash', { command: 'false' }, 'exit 1: boom', true],
     ['p1', 'present', { path: '/tmp/shot.png' }, 'Shown to the user: /tmp/shot.png', false],
     ['s2', 'read', { path: '/skills/beta/SKILL.md' }, 'skill text', false],
+    ['a1', 'ask_user', { title: 'Deploy plan', questions: [{ id: 'q' }] }, 'answers', false],
+    ['a2', 'ask_user', { title: 'Queued plan', questions: [{ id: 'q' }] }, 'queued', false],
   ];
   branch.push({ type: 'message', id: '0', message: user('go') });
   branch.push({ type: 'message', id: '1', message: assistant(calls.map(([id, name, args]) => ({ type: 'toolCall', id, name, arguments: args }))) });
   const own = { renderResult: () => new tui.Text('IMAGE BODY', 0, 0) };
+  const clicks = [];
+  const askOwn = { renderResult: () => ({ render: () => ['ANSWER BODY'], invalidate() {}, handleMouse: event => { clicks.push(event.y); return { handled: true }; } }) };
   const ctx = (id, isError) => ({ toolCallId: id, [Symbol.for('compact-tools.tuiContext')]: true, expanded: false, isPartial: false, isError, executionStarted: true, invalidate() {} });
   for (const [id, name, args, text, isError] of calls) {
-    const r = resolver(name, () => name === 'present' ? own : undefined);
+    const r = resolver(name, () => name === 'present' ? own : name === 'ask_user' ? askOwn : undefined);
     r.renderCall(args, theme, ctx(id, isError));
-    r.renderResult({ content: [{ type: 'text', text }], details: {} }, { isPartial: false, expanded: false }, theme, ctx(id, isError));
+    const picture = id === 'a1' ? [{ type: 'image', data: PNG_1PX, mimeType: 'image/png' }] : [];
+    r.renderResult({ content: [{ type: 'text', text }, ...picture], details: id === 'a2' ? { status: 'queued' } : {} }, { isPartial: false, expanded: false }, theme, ctx(id, isError));
   }
   const card = resolver('read', () => undefined).renderCall(calls[0][2], theme, ctx('s1', false)).render(90).join('\n');
   const at = pattern => card.search(pattern);
   assert.ok(at(/Skills: alpha/) < at(/bash: exit 1: boom/), card);
   assert.ok(at(/bash: exit 1: boom/) < at(/present: \/tmp\/shot\.png/), card);
   assert.ok(at(/IMAGE BODY/) < at(/Skills: beta/), card);
-  assert.match(card, /Ran 1 command, showed 1 image/);
+  assert.match(card, /Ran 1 command, asked 2 question forms, showed 1 image/);
+  // Answers stay visible while the card is folded.
+  assert.ok(at(/Skills: beta/) < at(/ask_user: Deploy plan/), card);
+  assert.ok(at(/ask_user: Deploy plan/) < at(/ANSWER BODY/), card);
+  // A background receipt holds no answers, so it stays folded.
+  assert.equal(at(/Queued plan/), -1, card);
+  // ask_user draws its own picture rows; the card adds none and passes clicks through.
+  assert.equal(at(/Image #1/), -1, card);
+  const lines = card.split('\n');
+  const component = resolver('read', () => undefined).renderCall(calls[0][2], theme, ctx('s1', false));
+  component.render(90);
+  component.handleMouse({ type: 'click', button: 'left', x: 4, y: lines.findIndex(line => line.includes('ANSWER BODY')), width: 90, height: lines.length });
+  assert.deepEqual(clicks, [0], card);
 });
