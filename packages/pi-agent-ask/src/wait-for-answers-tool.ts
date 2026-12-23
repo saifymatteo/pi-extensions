@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { Text } from "@earendil-works/pi-tui";
+import { Box, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import { formatQueuedAnswer } from "./background-answer.ts";
+import { answerCard, formatQueuedAnswer } from "./background-answer.ts";
 import type { BackgroundAskRuntime } from "./background-ask.ts";
 import {
 	type WaitForAnswersResult,
@@ -44,15 +44,19 @@ export function registerWaitForAnswersTool(
 		},
 		renderCall: (_args, theme) =>
 			new Text(theme.fg("toolTitle", theme.bold("wait_for_answers")), 0, 0),
-		renderResult: (result) =>
-			new Text(
-				result.content
-					.filter((part) => part.type === "text")
-					.map((part) => part.text)
-					.join("\n"),
-				0,
-				0
-			),
+		renderResult: (result, _options, theme) => {
+			const answers = (result.details as WaitForAnswersResult | undefined)?.results;
+			if (!answers?.length) {
+				const text = result.content.find((part) => part.type === "text");
+				return new Text(text?.type === "text" ? text.text : "", 0, 0);
+			}
+			const box = new Box(0, 0);
+			answers.forEach((answer, index) => {
+				if (index > 0) box.addChild(new Text("", 0, 0));
+				box.addChild(answerCard(answer, theme));
+			});
+			return box;
+		},
 	});
 }
 

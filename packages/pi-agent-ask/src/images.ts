@@ -6,24 +6,54 @@ import type {
 	AskResultAnswer,
 } from "./types.ts";
 
-/** A compact marker for terminal and text summaries; never exposes image bytes. */
-export function imageMarker(images: AskImage[] | undefined): string {
-	return images?.length
-		? `[${images.length} image${images.length === 1 ? "" : "s"}]`
-		: "";
+/** Image id -> its number on an answer card, so markers match the "Image #n" rows. */
+export type ImageNumbers = ReadonlyMap<string, number>;
+
+/**
+ * A compact marker for terminal and text summaries; never exposes image bytes.
+ * With numbers it names the images ("[Image #2]"); without, it counts them.
+ */
+export function imageMarker(
+	images: AskImage[] | undefined,
+	numbers?: ImageNumbers
+): string {
+	if (!images?.length) return "";
+	if (numbers) {
+		const ids = images.map((image) => `#${numbers.get(image.id) ?? "?"}`);
+		return `[Image${ids.length === 1 ? "" : "s"} ${ids.join(", ")}]`;
+	}
+	return `[${images.length} image${images.length === 1 ? "" : "s"}]`;
 }
 
 /** Keep the text and attachment marker together without inventing answer values. */
 export function withImageMarker(
 	text: string | undefined,
-	images: AskImage[] | undefined
+	images: AskImage[] | undefined,
+	numbers?: ImageNumbers
 ): string {
-	return [text, imageMarker(images)].filter(Boolean).join(" ");
+	return [text, imageMarker(images, numbers)].filter(Boolean).join(" ");
 }
 
 /** Display custom images after the original answer labels, even for image-only answers. */
-export function answerDisplayText(answer: AskResultAnswer): string {
-	return withImageMarker(answer.labels.join(", "), answer.customImages);
+export function answerDisplayText(
+	answer: AskResultAnswer,
+	numbers?: ImageNumbers
+): string {
+	return withImageMarker(answer.labels.join(", "), answer.customImages, numbers);
+}
+
+/**
+ * One answer's images in the order its card shows their markers: custom
+ * answer, option notes (selected options first), then the question note.
+ */
+export function answerImages(answer: AskResultAnswer | undefined): AskImage[] {
+	const optionNotes = answer?.optionNoteImages ?? {};
+	const optionOrder = [...new Set([...(answer?.values ?? []), ...Object.keys(optionNotes)])];
+	return [
+		...(answer?.customImages ?? []),
+		...optionOrder.flatMap((value) => optionNotes[value] ?? []),
+		...(answer?.noteImages ?? []),
+	];
 }
 
 function addAnswerImages(

@@ -1,15 +1,17 @@
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
-import { Box, Text } from "@earendil-works/pi-tui";
+import {
+	Box,
+	type Component,
+	Text,
+	truncateToWidth,
+} from "@earendil-works/pi-tui";
+import { answerBlocks } from "./answer-lines.ts";
 import { successfulResponse } from "./ask-tool-helpers.ts";
 import {
 	ASK_ANSWER_MESSAGE,
 	type QueuedAnswer,
 } from "./background-ask-state.ts";
 import { renderResultText } from "./result.ts";
-import { isResultAnswerCommitted } from "./state/answers.ts";
-import { pushSavedNote } from "./ui/render-helpers.ts";
-import { renderReviewQuestion } from "./ui/render-submit.ts";
-import { toReviewQuestionModel } from "./ui/view-models/review.ts";
 
 /** Keep background answers understandable without the original tool call in context. */
 export function formatQueuedAnswer(answer: QueuedAnswer): string {
@@ -40,103 +42,63 @@ export function renderBackgroundAnswer(
 	const box = new Box(outputPad, 1, (text) =>
 		theme.bg("customMessageBg", text)
 	);
-	box.addChild({
-		render(width) {
-			const status = answerStatus(answer);
-			const title = answer.result?.title;
-			const header =
-				theme.fg(status.color, theme.bold(status.text)) +
-				(title ? theme.fg("muted", ` · ${title}`) : "");
-			const lines = [header, ...answerBody(answer, theme, width)];
-			const result = answer.result;
-			if (
-				result &&
-				!result.cancelled &&
-				!result.error &&
-				result.mode === "submit"
-			) {
-				if (title) {
-					lines[0] =
-						theme.fg("accent", theme.bold(title)) +
-						theme.fg(status.color, ` · ${status.text}`);
-				}
-				const border = theme.fg("accent", "─".repeat(Math.max(1, width)));
-				lines.unshift(border);
-				lines.push("", border);
-			}
-			return new Text(lines.join("\n"), 0, 0).render(width);
-		},
+	box.addChild(answerCard(answer, theme));
+	return box;
+}
+
+/** Header plus numbered answers; shared by the async message and wait_for_answers. */
+export function answerCard(
+	answer: QueuedAnswer,
+	theme: Pick<Theme, "fg" | "bold">
+): Component {
+	const status = answerStatus(answer);
+	const title = answer.result?.title;
+	// Same header shape as bg-bash and orchestrator result rows.
+	const header =
+		`${theme.fg(status.color, status.icon)} ${theme.fg("toolTitle", theme.bold(status.text))}` +
+		(title ? theme.fg("dim", ` · ${title}`) : "");
+	const card = new Box(0, 0);
+	card.addChild({
+		render: (width) => [truncateToWidth(header, width, "…"), ""],
 		invalidate: () => undefined,
 	});
-	return box;
+	card.addChild(answerBody(answer, theme));
+	return card;
 }
 
 function answerStatus(answer: QueuedAnswer): {
 	color: "error" | "warning" | "success";
+	icon: string;
 	text: string;
 } {
 	if (!answer.result || answer.result.error) {
-		return { color: "error", text: "! Question form failed" };
+		return { color: "error", icon: "✗", text: "Question form failed" };
 	}
 	if (answer.result.cancelled) {
-		return { color: "warning", text: "? Questions cancelled" };
+		return { color: "warning", icon: "?", text: "Questions cancelled" };
 	}
 	if (answer.result.mode === "elaborate") {
-		return { color: "warning", text: "? Clarification requested" };
+		return { color: "warning", icon: "?", text: "Clarification requested" };
 	}
-	return { color: "success", text: "✓ Answers received" };
+	return { color: "success", icon: "✓", text: "Answers received" };
 }
 
 function answerBody(
 	answer: QueuedAnswer,
-	theme: Pick<Theme, "fg" | "bold">,
-	width: number
-): string[] {
+	theme: Pick<Theme, "fg" | "bold">
+): Component {
 	const result = answer.result;
-	if (!result) {
-		return [theme.fg("error", answer.error ?? "No form result available.")];
+	if (result && !result.error && !result.cancelled && result.mode === "submit") {
+		return answerBlocks(result, answer.options ?? {}, theme);
 	}
-	if (result.error) {
-		return [theme.fg("error", successfulResponse(result).content[0].text)];
-	}
-	if (result.cancelled) {
-		return [theme.fg("muted", "No approval given.")];
-	}
-	if (result.mode === "elaborate") {
-		return ["", theme.fg("toolOutput", renderResultText(result))];
-	}
-	const lines: string[] = [];
-	for (const question of result.questions) {
-		lines.push("");
-		const response = result.answers[question.id];
-		const model = toReviewQuestionModel(question.prompt, response);
-		model.unanswered = !(response && isResultAnswerCommitted(response));
-		renderReviewQuestion(lines, model, theme, width);
-		if (model.unanswered && model.note) {
-			pushSavedNote({
-				lines,
-				note: model.note,
-				width,
-				theme,
-				indent: "     ",
-			});
-		}
-	}
-	if (
-		result.questions.some(
-			(question) =>
-				question.presentedType && question.presentedType !== question.type
-		)
-	) {
-		lines.push(
-			"",
-			theme.fg(
-				"dim",
-				"Note: Some questions were presented as multi-select by user preference."
-			)
-		);
-	}
-	return lines;
+	const text = !result
+		? theme.fg("error", answer.error ?? "No form result available.")
+		: result.error
+			? theme.fg("error", successfulResponse(result).content[0].text)
+			: result.cancelled
+				? theme.fg("muted", "No approval given.")
+				: theme.fg("toolOutput", renderResultText(result));
+	return new Text(text, 0, 0);
 }
 
 /** Give asynchronous answer messages their own transcript renderer. */

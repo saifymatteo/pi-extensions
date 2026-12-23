@@ -187,7 +187,7 @@ test("wait returns the remaining results without also sending them as messages",
 	const result = await wait;
 	assert.equal(result.status, "complete");
 	assert.deepEqual(result.results, [
-		{ requestId: receipt.requestId, result: answer },
+		{ requestId: receipt.requestId, result: answer, options: { choice: ["Yes"] } },
 	]);
 	h.boundary();
 	assert.equal(h.messages.length, 0);

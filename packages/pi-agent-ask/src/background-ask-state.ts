@@ -23,6 +23,8 @@ export const QueuedAnswerSchema = Type.Object({
 	requestId: Type.String(),
 	result: Type.Optional(AskResultSchema),
 	error: Type.Optional(Type.String()),
+	/** Option labels per question id, so the transcript card can list them. */
+	options: Type.Optional(Type.Record(Type.String(), Type.Array(Type.String()))),
 });
 
 /** Results not already delivered asynchronously, returned by the explicit wait. */

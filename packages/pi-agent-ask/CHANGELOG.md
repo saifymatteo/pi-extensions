@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Answer cards (async messages, `ask_user` results and `wait_for_answers` results) list each question as a numbered block: the prompt, its options with the chosen ones marked `●`, then `❯ <answer>` and any notes.
+- `wait_for_answers` shows the answer card instead of the raw model text.
+- The async answer card uses the same header as other background results (`✓ Answers received · <title>`) on the custom-message background, without the accent borders.
+- Pasted pictures show under the question they belong to, as folded `Image #n` rows; click a row to view the picture. Answer and note markers on the cards use the same numbers (`[Image #2]`) instead of a count. Text sent to the model is unchanged.
+- Async answers record their option labels (`options` in the answer details). Answers saved before this change render without the option list.
+
 ## [2.0.2] - 2026-12-02
 
 ### Changed

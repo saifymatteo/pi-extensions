@@ -2,6 +2,7 @@ import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text, truncateToWidth } from "@earendil-works/pi-tui";
 import type { Static } from "typebox";
+import { answerBlocks, optionLabels } from "./answer-lines.ts";
 import type { AskQueuedSchema } from "./background-ask-state.ts";
 import { UI_DIMENSIONS } from "./constants/ui.ts";
 import { imageContent } from "./images.ts";
@@ -119,7 +120,8 @@ export function renderAskToolResult(
 		details?: AskResult | Static<typeof AskQueuedSchema>;
 	},
 	_options: unknown,
-	theme: ToolTheme
+	theme: ToolTheme,
+	context?: { args?: unknown }
 ) {
 	const details = result.details;
 	if (details && "status" in details) {
@@ -132,6 +134,9 @@ export function renderAskToolResult(
 	if (!(details && Array.isArray(details.questions))) {
 		const text = result.content[0];
 		return new Text(text?.type === "text" ? (text.text ?? "") : "", 0, 0);
+	}
+	if (!(details.error || details.cancelled) && details.mode === "submit") {
+		return answerBlocks(details, optionLabels(context?.args), theme);
 	}
 	const text = renderResultText(details);
 	return new Text(

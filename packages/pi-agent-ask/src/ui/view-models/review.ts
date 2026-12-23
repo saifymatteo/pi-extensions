@@ -3,6 +3,7 @@ import { SUBMIT_CHOICES } from "../../constants/text.ts";
 import { UI_DIMENSIONS } from "../../constants/ui.ts";
 import {
 	answerDisplayText,
+	type ImageNumbers,
 	imageMarker,
 	withImageMarker,
 } from "../../images.ts";
@@ -63,7 +64,8 @@ export function buildReviewScreenModel(
 /** Map serialized answers to the shared review presentation. */
 export function toReviewQuestionModel(
 	label: string,
-	answer: ReviewAnswer | undefined
+	answer: ReviewAnswer | undefined,
+	numbers?: ImageNumbers
 ): ReviewQuestionModel {
 	if (!answer) {
 		return { label, unanswered: true };
@@ -72,28 +74,29 @@ export function toReviewQuestionModel(
 	const selections = answer.labels.map((selectionLabel, index) => ({
 		label:
 			index === answer.labels.length - 1 && answer.customText
-				? withImageMarker(selectionLabel, answer.customImages)
+				? withImageMarker(selectionLabel, answer.customImages, numbers)
 				: selectionLabel,
 		note:
 			withImageMarker(
 				answer.optionNotes?.[answer.values[index] ?? selectionLabel],
-				answer.optionNoteImages?.[answer.values[index] ?? selectionLabel]
+				answer.optionNoteImages?.[answer.values[index] ?? selectionLabel],
+				numbers
 			) || undefined,
 	}));
 	if (answer.customImages?.length && !answer.customText) {
 		selections.push({
-			label: imageMarker(answer.customImages),
+			label: imageMarker(answer.customImages, numbers),
 			note: undefined,
 		});
 	}
 	return {
 		answerText: shouldRenderAnswersIndividually(answer)
 			? undefined
-			: answerDisplayText(answer),
+			: answerDisplayText(answer, numbers),
 		extraOptionNotes: answer.extraOptionNotes,
 		isCustomOnly: isCustomOnlyAnswer(answer),
 		label,
-		note: withImageMarker(answer.note, answer.noteImages) || answer.note,
+		note: withImageMarker(answer.note, answer.noteImages, numbers) || answer.note,
 		selections: shouldRenderAnswersIndividually(answer)
 			? selections
 			: undefined,

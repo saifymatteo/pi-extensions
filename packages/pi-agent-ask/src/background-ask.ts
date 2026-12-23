@@ -4,6 +4,7 @@ import type {
 	ExtensionContext,
 	SessionBoundaryDraft,
 } from "@earendil-works/pi-coding-agent";
+import { optionLabels } from "./answer-lines.ts";
 import { appendAskHistoryCompletion } from "./ask-history.ts";
 import { formatQueuedAnswer } from "./background-answer.ts";
 import {
@@ -295,7 +296,7 @@ export class BackgroundAskRuntime {
 						}
 					: undefined,
 			});
-			return { requestId: request.requestId, result };
+			return { requestId: request.requestId, result, options: optionLabels(request.params) };
 		} catch (error) {
 			return {
 				requestId: request.requestId,
