@@ -4,6 +4,13 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+## [0.1.45] - 2026-12-23
+
+### Changed
+
+- pi-agent-ask: answer cards (async messages, `ask_user` and `wait_for_answers` results) list each question as a numbered block: the prompt, its options with the chosen ones marked `●`, then `❯ <answer>` and notes. Pasted pictures show under their own question as folded `Image #n` rows that open on click.
+- pi-compact-tools: `ask_user` and `wait_for_answers` answers stay visible when the card is folded; a background `ask_user` receipt stays folded.
+
 ## [0.1.44] - 2026-12-21
 
 ### Added

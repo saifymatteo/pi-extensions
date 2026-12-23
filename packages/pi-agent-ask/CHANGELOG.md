@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-23
+
 ### Changed
 
 - Answer cards (async messages, `ask_user` results and `wait_for_answers` results) list each question as a numbered block: the prompt, its options with the chosen ones marked `●`, then `❯ <answer>` and any notes.
