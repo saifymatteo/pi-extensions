@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/saifymatteo/pi-extensions/main/packages/pi-compact-tools/schemas/compact-tools.schema.json",
+  "title": "pi-compact-tools config",
+  "description": "Global <agent-dir>/extensions/compact-tools.json. Read on load; run /reload after an edit.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Editor JSON Schema reference; not a runtime setting."
+    },
+    "tools": {
+      "type": "object",
+      "description": "Per-tool card text, keyed by tool name. Each entry merges field by field over the built-in entry for that name (read, bash, ask_user, present, ...), so list only the fields you change.",
+      "default": {},
+      "additionalProperties": { "$ref": "#/$defs/tool" }
+    }
+  },
+  "$defs": {
+    "tool": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "array",
+          "description": "[verb, singular, plural] in the folded summary, e.g. [\"recalled\", \"lookup\", \"lookups\"] gives \"Recalled 2 lookups\". Tools with the same verb and noun are counted together. Without a label the tool counts as \"called N tools\".",
+          "prefixItems": [{ "type": "string" }, { "type": "string" }, { "type": "string" }],
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "subject": {
+          "type": "array",
+          "description": "Templates for the text after the tool name: on a top-level row header, and on the call row when the tool has no renderer of its own. The first template with a filled placeholder wins; a template without placeholders always wins. {key} is an argument (dotted path; arrays are joined by \", \"), {#key:one:many} is an array's length with its noun. Empty placeholders drop out.",
+          "items": { "type": "string" }
+        },
+        "topLevel": {
+          "type": "boolean",
+          "description": "Show a successful result as a row of the card that stays visible when the card is folded.",
+          "default": false
+        },
+        "open": {
+          "type": "boolean",
+          "description": "A top-level row starts open. Set false for long results; a click on the header opens it.",
+          "default": true
+        },
+        "foldWhen": {
+          "type": "object",
+          "description": "Keys \"text\" (the result text) or \"details.<path>\" (a field of the result details), each with a regex. If any matches, the result stays a normal folded child instead of a top-level row.",
+          "additionalProperties": { "type": "string" }
+        },
+        "summary": {
+          "enum": ["tools", "images"],
+          "description": "\"images\" counts a top-level row as \"showed N images\" in the summary instead of by its label.",
+          "default": "tools"
+        }
+      }
+    }
+  }
+}

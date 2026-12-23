@@ -4,9 +4,10 @@
 // ctrl+o (app.tools.expand) still expands/collapses everything. Child rows show
 // tool-kind icons and explicit status; calls running for 1s stay visible even
 // when the parent is folded. Custom renderers keep their styling and chips.
-// Cards have no background fill. Parent-aligned Skills, failure, presented
-// image and ask_user answer rows (TOP_LEVEL_RESULTS) follow the children in call order and remain
-// visible when folded. Running rows sit last at the same
+// Cards have no background fill. Parent-aligned Skills, failure and top-level
+// result rows (tools with `topLevel` in TOOL_SPECS or compact-tools.json:
+// presented images, ask_user answers) follow the children in call order and
+// remain visible when folded. Running rows sit last at the same
 // inset, with five live output lines; their full view opens independently.
 // Image results have independent disclosure rows alongside tools, not nested
 // inside tool output; parent folds
@@ -60,7 +61,9 @@
 
 import { AssistantMessageComponent, ToolExecutionComponent, keyHint, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Box, getCellDimensions, getImageDimensions, Image, Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import { homedir } from "os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 
 const TUI_CONTEXT = Symbol.for("compact-tools.tuiContext");
 const OWN_IMAGES = Symbol.for("compact-tools.ownsImages");
@@ -393,8 +396,8 @@ function argPreviewCall(label: string) {
 
 // MCP tool names are mangled (`mcp__<server>__<tool>`, non-alphanumerics
 // replaced with "_"); show them as server/tool.
-function mcpRenderCall(name: string) {
-	return argPreviewCall(name.replace(/^mcp__/, "").replace(/__/g, "/"));
+function mcpLabel(name: string): string {
+	return name.replace(/^mcp__/, "").replace(/__/g, "/");
 }
 
 // One entry per tool whose rendering compact-tools overrides. Add future
@@ -426,17 +429,119 @@ type Msg = SkillResult & { role: string; content?: unknown; toolCallId?: string;
 type GroupCall = { id: string; name: string; skill?: boolean; skills: string[]; images?: number; hasText?: boolean };
 type Group = { head: string; calls: GroupCall[]; members: string[] };
 
-// Tools whose successful result is a top-level row of the card, visible when folded.
-// ask_user and wait_for_answers are here so the user's answers stay findable.
-const TOP_LEVEL_RESULTS = new Set(["present", "ask_user", "wait_for_answers"]);
+// --- per-tool specs ----------------------------------------------------------
+// What the card says about each tool by name. TOOL_SPECS are the built-ins;
+// "tools" in <agent-dir>/extensions/compact-tools.json merges over them field
+// by field, so tools from other packages (pi-blackhole's recall) need no release.
+// - label: [verb, singular, plural] for the folded summary; tools sharing
+//   verb+noun are counted together. Unlisted tools count as "called N tools".
+// - subject: templates for the text after the tool name, on top-level headers
+//   and on call rows of tools without their own renderCall. See subjectText.
+// - topLevel: a successful result is a row of the card, visible when folded.
+// - open: a top-level row starts open (default true).
+// - foldWhen: { "text" | "details.<path>": regex }; any match keeps the result
+//   a normal folded child (an ask_user background receipt holds no answers).
+// - summary: "images" counts a top-level row as "showed N images".
+type ToolSpec = {
+	label?: [string, string, string]; subject?: string[]; topLevel?: boolean; open?: boolean;
+	foldWhen?: Record<string, string>; summary?: "tools" | "images";
+};
 
-// Dim text after "<tool>: " on a top-level row header.
-function topRowSubject(state: { args?: RenderArgs; toolName?: string }): string {
-	const args = state.args ?? {};
-	if (typeof args.path === "string") return shortenPath(args.path);
-	if (typeof args.title === "string" && args.title) return args.title;
-	if (Array.isArray(args.questions)) return `${args.questions.length} question${args.questions.length === 1 ? "" : "s"}`;
-	return state.toolName === "wait_for_answers" ? "answers" : state.toolName ?? "tool";
+const TOOL_SPECS: Record<string, ToolSpec> = {
+	read: { label: ["read", "file", "files"] },
+	bash: { label: ["ran", "command", "commands"] },
+	powershell: { label: ["ran", "command", "commands"] },
+	edit: { label: ["edited", "file", "files"] },
+	write: { label: ["wrote", "file", "files"] },
+	grep: { label: ["searched", "pattern", "patterns"] },
+	find: { label: ["searched", "pattern", "patterns"] },
+	ls: { label: ["listed", "directory", "directories"] },
+	codemode: { label: ["ran", "script", "scripts"] },
+	present: { topLevel: true, subject: ["{path}"], summary: "images" },
+	// pi-agent-ask: the user's answers stay findable.
+	ask_user: {
+		label: ["asked", "question form", "question forms"], topLevel: true,
+		subject: ["{title}", "{#questions:question:questions}"], foldWhen: { "details.status": "^queued$" },
+	},
+	wait_for_answers: { label: ["collected", "answer batch", "answer batches"], topLevel: true, subject: ["answers"] },
+};
+const OTHER_LABEL: [string, string, string] = ["called", "tool", "tools"];
+
+export const SCHEMA_URL = "https://raw.githubusercontent.com/saifymatteo/pi-extensions/main/packages/pi-compact-tools/schemas/compact-tools.schema.json";
+// Written once to a missing user file. Built-ins stay in code, so updates reach users.
+export const DEFAULT_CONFIG = { tools: {} as Record<string, ToolSpec> };
+
+function configPath(): string {
+	return join(process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent"), "extensions", "compact-tools.json");
+}
+
+// Built-ins merged with the user file; error is a one-line reason the file was ignored.
+export function loadToolSpecs(file = configPath()): { specs: Record<string, ToolSpec>; error?: string } {
+	const specs = { ...TOOL_SPECS };
+	let text: string;
+	try { text = readFileSync(file, "utf8"); } catch {
+		try {
+			mkdirSync(dirname(file), { recursive: true });
+			writeFileSync(file, `${JSON.stringify({ $schema: SCHEMA_URL, ...DEFAULT_CONFIG }, null, "\t")}\n`, { flag: "wx" });
+		} catch { /* defaults stay in memory */ }
+		return { specs };
+	}
+	try {
+		const tools = (JSON.parse(text) as { tools?: unknown }).tools ?? {};
+		if (typeof tools !== "object" || Array.isArray(tools)) throw new Error("\"tools\" must be an object");
+		for (const [name, spec] of Object.entries(tools as Record<string, unknown>)) {
+			if (spec && typeof spec === "object" && !Array.isArray(spec)) specs[name] = { ...specs[name], ...(spec as ToolSpec) };
+		}
+		return { specs };
+	} catch (error) {
+		return { specs, error: `compact-tools: ignoring ${shortenPath(file)}: ${(error as Error).message}` };
+	}
+}
+
+const valueAt = (root: unknown, path: string): unknown =>
+	path.split(".").reduce<any>((value, key) => value?.[key], root);
+
+// The first template with at least one filled placeholder, or one with none.
+// "{key}" is an argument (dotted path; arrays joined by ", "; home paths as ~),
+// "{#key:one:many}" an array's length with its noun. Empty placeholders drop out.
+export function subjectText(templates: string[] | undefined, args: RenderArgs): string | undefined {
+	for (const template of templates ?? []) {
+		let holes = 0;
+		let filled = 0;
+		const text = String(template).replace(/\{(#?)([\w.]+)(?::([^:}]*):([^}]*))?\}/g, (_match, count, key, one, many) => {
+			holes++;
+			const value = valueAt(args, key);
+			let shown = "";
+			if (count) shown = Array.isArray(value) ? `${value.length}${one || many ? ` ${value.length === 1 ? one : many}` : ""}` : "";
+			else if (Array.isArray(value)) shown = value.filter((item) => item !== "" && item != null).join(", ");
+			else if (typeof value === "string") shown = shortenPath(value);
+			else if (typeof value === "number") shown = String(value);
+			if (shown) filled++;
+			return shown;
+		});
+		if (!holes || filled) {
+			const subject = text.replace(/\s+/g, " ").trim();
+			return subject.length > 120 ? `${subject.slice(0, 119)}…` : subject;
+		}
+	}
+	return undefined;
+}
+
+function foldsResult(rules: ToolSpec["foldWhen"], result: RenderResult): boolean {
+	return Object.entries(rules ?? {}).some(([key, pattern]) => {
+		const value = key === "text" ? allText(result) : key.startsWith("details.") ? valueAt(result.details, key.slice(8)) : undefined;
+		try { return value !== undefined && new RegExp(String(pattern)).test(String(value)); } catch { return false; }
+	});
+}
+
+// Call row for a tool without its own renderCall but with a subject.
+function subjectRenderCall(label: string, templates: string[]) {
+	const fallback = argPreviewCall(label);
+	return (args: RenderArgs, theme: RenderTheme, context: unknown): Text => {
+		const subject = subjectText(templates, args ?? {});
+		return subject === undefined ? fallback(args, theme, context)
+			: new Text(`${theme.fg("toolTitle", theme.bold(label))} ${theme.fg("accent", subject)}`, 0, 0);
+	};
 }
 
 function imageBlocks(content: unknown): ImageBlock[] {
@@ -509,26 +614,10 @@ function buildGroups(messages: Msg[]): { groupOf: Map<string, Group>; last?: Gro
 	return { groupOf, last, active: current };
 }
 
-// [verb, singular, plural]; tools sharing verb+noun are counted together.
-const GROUP_LABELS: Record<string, [string, string, string]> = {
-	read: ["read", "file", "files"],
-	bash: ["ran", "command", "commands"],
-	powershell: ["ran", "command", "commands"],
-	edit: ["edited", "file", "files"],
-	write: ["wrote", "file", "files"],
-	grep: ["searched", "pattern", "patterns"],
-	find: ["searched", "pattern", "patterns"],
-	ls: ["listed", "directory", "directories"],
-	codemode: ["ran", "script", "scripts"],
-	ask_user: ["asked", "question form", "question forms"],
-	wait_for_answers: ["collected", "answer batch", "answer batches"],
-};
-const OTHER_LABEL: [string, string, string] = ["called", "tool", "tools"];
-
-function summarize(names: string[], images = 0, shown = 0): string {
+function summarize(specs: Record<string, ToolSpec>, names: string[], images = 0, shown = 0): string {
 	const counts = new Map<string, { label: [string, string, string]; n: number }>();
 	for (const name of names) {
-		const label = GROUP_LABELS[name] ?? OTHER_LABEL;
+		const label = Array.isArray(specs[name]?.label) && specs[name].label!.length === 3 ? specs[name].label! : OTHER_LABEL;
 		const entry = counts.get(label.join()) ?? counts.set(label.join(), { label, n: 0 }).get(label.join())!;
 		entry.n++;
 	}
@@ -706,6 +795,8 @@ function markToolContexts(): void {
 }
 
 export default function (pi: ExtensionAPI) {
+	// Read once per load; /reload picks up edits.
+	const { specs, error: configError } = loadToolSpecs();
 	let retired = false;
 	let sessionManager: ExtensionContext["sessionManager"] | undefined;
 	let live: Msg | undefined; // latest user boundary or in-flight assistant, maybe not persisted yet
@@ -719,7 +810,7 @@ export default function (pi: ExtensionAPI) {
 		executionStarted?: boolean; revealed?: boolean; timer?: ReturnType<typeof setTimeout>;
 		makeResult?: () => CallComponent; resultDirty?: boolean; images?: ImageState[]; showImages?: boolean;
 		args?: RenderArgs; toolName?: string; hasText?: boolean; customResult?: boolean;
-		skillRow?: Text; topRow?: CallComponent; topOpen?: boolean; receipt?: boolean };
+		skillRow?: Text; topRow?: CallComponent; topOpen?: boolean; folded?: boolean };
 	const rows = new Map<string, Row>();
 	const skillLabels = new WeakMap<Text, string>();
 	const pendingHeads = new Set<string>();
@@ -834,6 +925,7 @@ export default function (pi: ExtensionAPI) {
 		stopActivity();
 		clearTimers();
 		sessionManager = ctx.sessionManager;
+		if (configError) ctx.ui?.notify?.(configError, "warning");
 		live = undefined;
 		cache = undefined;
 		invalidators.clear();
@@ -888,13 +980,13 @@ export default function (pi: ExtensionAPI) {
 		let shown = 0;
 		for (const call of group.calls) {
 			const state = rows.get(call.id);
-			if (state && isTopLevel(state)) { if (call.name === "present") shown++; else names.push(call.name); continue; }
+			if (state && isTopLevel(state)) { if (specs[call.name]?.summary === "images") shown++; else names.push(call.name); continue; }
 			const count = state?.images?.length ?? call.images ?? 0;
 			images += count;
 			if (!call.skill && (!count || (call.name !== "read" && ((state?.hasText ?? call.hasText) || state?.customResult)))) names.push(call.name);
 		}
 		// nf-fa-caret_down and nf-fa-caret_right
-		let text = theme.fg("warning", theme.bold(`${openHeads.has(group.head) ? "\uf0d7" : "\uf0da"} ${summarize(names, images, shown) || "Skill instructions"}`));
+		let text = theme.fg("warning", theme.bold(`${openHeads.has(group.head) ? "\uf0d7" : "\uf0da"} ${summarize(specs, names, images, shown) || "Skill instructions"}`));
 		if (running && group === groups().active) {
 			const thought = latestThought(live);
 			// nf-md-thought_bubble_outline
@@ -938,18 +1030,20 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	function isTopLevel(state: Row): boolean {
-		return TOP_LEVEL_RESULTS.has(state.toolName ?? "") && !state.isPartial && !state.isError && !state.receipt;
+		return !!specs[state.toolName ?? ""]?.topLevel && !state.isPartial && !state.isError && !state.folded;
 	}
 
-	// A top-level result: a header that folds it (open by default), then the
-	// tool's own result component. Pointer-only; Ctrl+O leaves it as it is.
+	// A top-level result: a header that folds it (open unless its spec says
+	// open: false), then the tool's own result component. Pointer-only; Ctrl+O
+	// leaves it as it is.
 	function topRow(id: string, theme: RenderTheme): CallComponent {
 		const state = rowState(id);
-		state.topOpen ??= true;
+		const spec = specs[state.toolName ?? ""];
+		state.topOpen ??= spec?.open !== false;
 		return state.topRow ??= disclosure({
 			render(width) {
 				const lines = [truncateToWidth(theme.fg("warning", theme.bold(state.topOpen ? "\uf0d7" : "\uf0da")) + " "
-					+ theme.fg("accent", theme.bold(`${state.toolName}: `)) + theme.fg("dim", topRowSubject(state)), width, "…")];
+					+ theme.fg("accent", theme.bold(`${state.toolName}: `)) + theme.fg("dim", subjectText(spec?.subject, state.args ?? {}) ?? state.toolName ?? "tool"), width, "…")];
 				if (state.topOpen) {
 					if (state.resultDirty && state.makeResult) { state.result = state.makeResult(); state.resultDirty = false; }
 					lines.push(...(state.result?.render(width) ?? []));
@@ -1187,10 +1281,12 @@ export default function (pi: ExtensionAPI) {
 		const base = own
 			? undefined
 			: (next() as { renderCall?: CompactRenderers["renderCall"]; renderResult?: CompactRenderers["renderResult"] } | undefined);
+		const label = toolName.startsWith("mcp__") ? mcpLabel(toolName) : toolName;
+		const subject = Object.hasOwn(specs, toolName) && Array.isArray(specs[toolName].subject) ? specs[toolName].subject : undefined;
 		const renderCall =
 			own?.renderCall ??
 			base?.renderCall ??
-			(toolName.startsWith("mcp__") ? mcpRenderCall(toolName) : argPreviewCall(toolName));
+			(subject ? subjectRenderCall(label, subject) : argPreviewCall(label));
 		const renderResult = own?.renderResult ?? base?.renderResult ?? simpleRenderResult;
 
 		const renderers = {
@@ -1242,8 +1338,7 @@ export default function (pi: ExtensionAPI) {
 				state.toolName = toolName;
 				state.hasText = !!allText(result).trim();
 				state.customResult = !!base?.renderResult;
-				// A background ask_user receipt holds no answers; it stays a folded child.
-				state.receipt = (result.details as { status?: unknown } | undefined)?.status === "queued";
+				state.folded = foldsResult(Object.hasOwn(specs, toolName) ? specs[toolName].foldWhen : undefined, result);
 				state.images = imageBlocks(result.content)
 					.map((source, index) => {
 						const previous = state.images?.[index];

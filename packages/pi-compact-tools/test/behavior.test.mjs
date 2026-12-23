@@ -2,6 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as tui from '@earendil-works/pi-tui';
 import { loadExtension } from '../../../test/load-extension.mjs';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+// Loading the extension creates compact-tools.json; keep it out of the real agent dir.
+process.env.PI_CODING_AGENT_DIR = mkdtempSync(join(tmpdir(), 'compact-tools-'));
 
 const theme = { fg: (_token, text) => text, bold: text => text };
 const assistant = content => ({ role: 'assistant', content });

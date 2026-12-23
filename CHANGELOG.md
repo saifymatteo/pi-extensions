@@ -4,6 +4,10 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+### Added
+
+- pi-compact-tools: `compact-tools.json` sets the card text, top-level rows and fold rules for each tool by name, so tools from other packages need no release.
+
 ## [0.1.45] - 2026-12-23
 
 ### Changed

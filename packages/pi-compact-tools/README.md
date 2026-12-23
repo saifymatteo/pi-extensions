@@ -18,7 +18,32 @@ This uses your normal personal resources unless you isolate the agent home. Foll
 
 ## Configuration and requirements
 
-No package configuration. Ctrl+O toggles expansion; child rows retain individual disclosure controls. Changes rendering, not tool execution.
+Ctrl+O toggles expansion; child rows retain individual disclosure controls. Changes rendering, not tool execution.
+
+`<agent-dir>/extensions/compact-tools.json` sets how the card shows each tool, by tool name. Use it for tools from other packages. It is created on first load with an empty `tools` map. Each entry merges over the built-in entry for that name, so list only the fields you change. Run `/reload` after an edit. The [schema](schemas/compact-tools.schema.json) describes every field.
+
+This entry makes pi-blackhole's `recall` a closed row that stays visible when the card is folded. An error text keeps it a normal folded child:
+
+```json
+{
+  "$schema": "https://raw.githubusercontent.com/saifymatteo/pi-extensions/main/packages/pi-compact-tools/schemas/compact-tools.schema.json",
+  "tools": {
+    "recall": {
+      "label": ["recalled", "lookup", "lookups"],
+      "subject": ["{refs} {query}", "history"],
+      "topLevel": true,
+      "open": false,
+      "foldWhen": { "text": "^(No session file|source accepts only)" }
+    }
+  }
+}
+```
+
+- `label`: `[verb, singular, plural]` in the folded summary ("Recalled 2 lookups").
+- `subject`: templates for the text after the tool name. `{key}` is an argument, `{#key:one:many}` an array's length with its noun. The first template with a value wins.
+- `topLevel`, `open`: show a successful result as a card row, open or closed at first.
+- `foldWhen`: `"text"` or `"details.<path>"` with a regex; a match keeps the result folded.
+- `summary`: `"images"` counts the row as "showed N images".
 
 ## Compatibility and safety
 
