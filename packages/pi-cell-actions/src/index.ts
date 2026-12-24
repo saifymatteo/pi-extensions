@@ -57,10 +57,12 @@ type MouseTui = TUI & {
 
 const RUN_TYPE = "cell-run";
 const PATCHED = Symbol.for("pi-cell-actions.handleMouse");
-/** Set by pi-compact-tools: the toolCallIds a group card draws, keyed by its head call. */
-const TOOL_GROUP = Symbol.for("pi-cell-actions.toolGroup");
-/** Set here, called by pi-compact-tools: which call of a group card the pointer is on. */
-const TOOL_HOVER = Symbol.for("pi-cell-actions.toolHover");
+/** Emitted here: `{ version: 1, head, reply(ids) }`. A renderer that draws several calls in one
+ *  tool card replies synchronously with the toolCallIds the card of `head` draws. */
+const TOOL_GROUP_EVENT = "pi-cell-actions:tool-group";
+/** Received here: `{ version: 1, head, id?, top?, height? }`, which call of a multi-call card the
+ *  pointer is on (`id` absent on the header), with that call's screen row and height. */
+const TOOL_HOVER_EVENT = "pi-cell-actions:tool-hover";
 type ToolHover = { head: string; id?: string; top?: number; height?: number };
 const COPIED_MS = 1500;
 const RUN_TIMEOUT_MS = 120_000;
@@ -199,7 +201,9 @@ export default function (pi: ExtensionAPI) {
 
 	function toolCalls(component: ToolLike): { id?: string; name: string; input: unknown; output: string }[] {
 		const head = component.toolCallId;
-		const members = (globalThis as Record<symbol, ((id: string) => string[] | undefined) | undefined>)[TOOL_GROUP]?.(head ?? "") ?? [head];
+		let group: string[] | undefined;
+		if (head) pi.events.emit(TOOL_GROUP_EVENT, { version: 1, head, reply: (ids: string[]) => { group ??= ids; } });
+		const members = group ?? [head];
 		const branch = (ctx?.sessionManager.getBranch() ?? []) as { type: string; message?: { role: string; content?: unknown; toolCallId?: string } }[];
 		const calls = new Map<string, { name: string; input: unknown }>();
 		const results = new Map<string, string>();
@@ -446,11 +450,10 @@ export default function (pi: ExtensionAPI) {
 			return text ? messageCell(component as never, event, "assistant", text) : undefined;
 		});
 		observe(ToolExecutionComponent.prototype as never, (component: ToolLike, event) => toolCell(component, event));
-		const report = (hover: ToolHover) => { toolHover = hover; };
-		(globalThis as Record<symbol, unknown>)[TOOL_HOVER] = report;
-		restores.push(() => {
-			if ((globalThis as Record<symbol, unknown>)[TOOL_HOVER] === report) delete (globalThis as Record<symbol, unknown>)[TOOL_HOVER];
-		});
+		restores.push(pi.events.on(TOOL_HOVER_EVENT, (data) => {
+			const hover = data as Partial<ToolHover> & { version?: unknown };
+			if (hover?.version === 1 && typeof hover.head === "string") toolHover = hover as ToolHover;
+		}));
 		// Esc closes an open menu; otherwise it reaches Pi untouched (abort, clear).
 		restores.push(context.ui.onTerminalInput((data) => {
 			if (!open || !matchesKey(data, "escape")) return undefined;

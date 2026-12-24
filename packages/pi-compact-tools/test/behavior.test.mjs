@@ -5,6 +5,9 @@ import { loadExtension } from '../../../test/load-extension.mjs';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { EventEmitter } from 'node:events';
+// pi.events: synchronous emit, handlers return an unsubscribe.
+const bus = () => { const e = new EventEmitter(); return { emit: (c, d) => e.emit(c, d), on: (c, h) => { e.on(c, h); return () => e.off(c, h); } }; };
 
 // Loading the extension creates compact-tools.json; keep it out of the real agent dir.
 process.env.PI_CODING_AGENT_DIR = mkdtempSync(join(tmpdir(), 'compact-tools-'));
@@ -20,6 +23,7 @@ function harness(t) {
   let resolver;
   let activity;
   const invalidated = [];
+  const events = bus();
   const extension = loadExtension(new URL('../src/index.ts', import.meta.url), {
     '@earendil-works/pi-coding-agent': {
       AssistantMessageComponent: class { updateContent() {} },
@@ -34,6 +38,7 @@ function harness(t) {
   });
   extension.default({
     on: (name, handler) => { hooks[name] = handler; },
+    events,
     registerToolRenderer: fn => { resolver = fn; },
     getSettings: () => ({}),
   });
@@ -49,7 +54,7 @@ function harness(t) {
     toolCallId: id, [Symbol.for('compact-tools.tuiContext')]: true,
     expanded: false, isPartial: false, invalidate: () => invalidated.push(id),
   }).render(90).join('\n');
-  return { emit, persist, render, invalidated, tick: () => activity?.(), resolver: (...args) => resolver(...args) };
+  return { emit, persist, render, invalidated, tick: () => activity?.(), resolver: (...args) => resolver(...args), events };
 }
 
 test('new request thinking does not appear in the previous tool card', t => {
@@ -156,7 +161,7 @@ test('top-level rows follow call order: skills, failures and presented images', 
     '@earendil-works/pi-coding-agent': { AssistantMessageComponent: class { updateContent() {} }, ToolExecutionComponent: class {}, keyHint: (_key, label) => `Ctrl+O ${label}` },
     '@earendil-works/pi-tui': tui,
   }, { setInterval: () => 1, clearInterval: () => {} });
-  extension.default({ on: (name, handler) => { hooks[name] = handler; }, registerToolRenderer: fn => { resolver = fn; }, getSettings: () => ({}) });
+  extension.default({ on: (name, handler) => { hooks[name] = handler; }, events: bus(), registerToolRenderer: fn => { resolver = fn; }, getSettings: () => ({}) });
   hooks.session_start({}, { sessionManager: { getSessionId: () => 'order', getLeafId: () => branch.at(-1)?.id, getBranch: () => branch } });
   t.after(() => hooks.session_shutdown?.());
   const calls = [
@@ -211,4 +216,16 @@ test('an outer resolver restyles a shell call line through Text\'s setText', t =
   line.setText(`[BG] ${line.text}`);
   const card = h.resolver('bash', () => undefined).renderCall({ command: 'first' }, theme, { ...ctx('first'), expanded: true }).render(90).join('\n');
   assert.match(card, /\[BG\] \$ second/, card);
+});
+
+test('answers a versioned tool-group request with the calls its card draws', t => {
+  const h = harness(t);
+  h.persist(user('go'));
+  h.persist(assistant([call('first'), call('second')]));
+  h.emit('agent_end');
+  h.render('first');
+  const replies = [];
+  h.events.emit('pi-cell-actions:tool-group', { version: 1, head: 'first', reply: ids => replies.push([...ids]) });
+  h.events.emit('pi-cell-actions:tool-group', { version: 2, head: 'first', reply: ids => replies.push(ids) });
+  assert.deepEqual(replies, [['first', 'second']]);
 });

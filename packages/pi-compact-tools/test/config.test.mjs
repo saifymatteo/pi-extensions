@@ -5,6 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as tui from '@earendil-works/pi-tui';
 import { loadExtension } from '../../../test/load-extension.mjs';
+import { EventEmitter } from 'node:events';
+// pi.events: synchronous emit, handlers return an unsubscribe.
+const bus = () => { const e = new EventEmitter(); return { emit: (c, d) => e.emit(c, d), on: (c, h) => { e.on(c, h); return () => e.off(c, h); } }; };
 
 const theme = { fg: (_token, text) => text, bold: text => text };
 const stubs = {
@@ -76,7 +79,7 @@ test('a configured external tool (recall) gets a closed top-level row, a subject
   const hooks = {};
   const branch = [];
   let resolver;
-  load().default({ on: (name, handler) => { hooks[name] = handler; }, registerToolRenderer: fn => { resolver = fn; }, getSettings: () => ({}) });
+  load().default({ on: (name, handler) => { hooks[name] = handler; }, events: bus(), registerToolRenderer: fn => { resolver = fn; }, getSettings: () => ({}) });
   hooks.session_start({}, { sessionManager: { getSessionId: () => 'recall', getLeafId: () => branch.at(-1)?.id, getBranch: () => branch } });
   t.after(() => hooks.session_shutdown?.());
   const calls = [

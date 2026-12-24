@@ -11,9 +11,16 @@ Hover any cell of the transcript for a yellow `⋯` badge at its top-right. Mess
 | Paragraph, list, quote or heading | copy (its Markdown source) |
 | Code block | copy (code only, no fences or line numbers); `bash`/`sh`/`shell`/`zsh` blocks also **run** |
 | Table | copy markdown, copy TSV, copy CSV |
-| Tool call | copy input (JSON arguments), copy output (text result). On a pi-compact-tools card, the header copies the whole group; an expanded call copies itself, with **all input** / **all output** for the group |
+| Tool call | copy input (JSON arguments), copy output (text result). On a multi-call card (such as pi-compact-tools), the header copies the whole group; an expanded call copies itself, with **all input** / **all output** for the group |
 
 The clicked button shows `✓ copied` for 1.5 s. Pi's built-in `/copy` still copies the last reply from the keyboard.
+
+## Integration events
+
+A renderer that draws several tool calls in one card joins in through `pi.events`; without one, each tool cell copies only itself.
+
+- `pi-cell-actions:tool-group` (emitted here): `{ version: 1, head, reply(ids) }`. Call `reply` synchronously with the toolCallIds the card of `head` draws.
+- `pi-cell-actions:tool-hover` (received here): `{ version: 1, head, id?, top?, height? }`. Emit on mouse move or press: the hovered call `id` and its screen row `top` and `height`; leave `id` out on the card header.
 
 ## Running locally
 

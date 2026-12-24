@@ -67,8 +67,9 @@ import { dirname, join } from "node:path";
 
 const TUI_CONTEXT = Symbol.for("compact-tools.tuiContext");
 const OWN_IMAGES = Symbol.for("compact-tools.ownsImages");
-const TOOL_GROUP = Symbol.for("pi-cell-actions.toolGroup");
-const TOOL_HOVER = Symbol.for("pi-cell-actions.toolHover");
+// Versioned pi.events contract published by pi-cell-actions; a no-op without it.
+const TOOL_GROUP_EVENT = "pi-cell-actions:tool-group";
+const TOOL_HOVER_EVENT = "pi-cell-actions:tool-hover";
 
 type RenderArgs = Record<string, any>;
 type RenderOptions = { expanded: boolean; isPartial: boolean };
@@ -908,14 +909,19 @@ export default function (pi: ExtensionAPI) {
 	absorbThinking();
 	markToolContexts();
 
-	// pi-cell-actions asks which calls a head's card draws, so its tool menu
-	// copies every call in the card, not just the head. Global, not an import:
-	// neither package depends on the other.
-	const groupMembers = (id: string) => retired ? undefined : groups().groupOf.get(id)?.members;
-	(globalThis as Record<symbol, unknown>)[TOOL_GROUP] = groupMembers;
+	// A tool-group request asks which calls a head's card draws, so a cell menu
+	// copies every call in the card, not just the head.
+	const answerGroup = (data: unknown) => {
+		const request = data as { version?: unknown; head?: unknown; reply?: unknown };
+		if (retired || request?.version !== 1 || typeof request.head !== "string" || typeof request.reply !== "function") return;
+		const members = groups().groupOf.get(request.head)?.members;
+		if (members) (request.reply as (ids: string[]) => void)(members);
+	};
+	let unsubscribeGroup: (() => void) | undefined = pi.events.on(TOOL_GROUP_EVENT, answerGroup);
 
 	pi.on("session_start", (_event, ctx) => {
 		retired = false;
+		unsubscribeGroup ??= pi.events.on(TOOL_GROUP_EVENT, answerGroup);
 		running = false;
 		stopActivity();
 		clearTimers();
@@ -930,7 +936,8 @@ export default function (pi: ExtensionAPI) {
 	});
 	pi.on("session_shutdown", () => {
 		retired = true;
-		if ((globalThis as Record<symbol, unknown>)[TOOL_GROUP] === groupMembers) delete (globalThis as Record<symbol, unknown>)[TOOL_GROUP];
+		unsubscribeGroup?.();
+		unsubscribeGroup = undefined;
 		sessionManager = undefined;
 		live = undefined;
 		cache = undefined;
@@ -1236,9 +1243,8 @@ export default function (pi: ExtensionAPI) {
 			render: (width) => retired ? [] : frame.render(width),
 			handleMouse(event) {
 				if (retired) return;
-				// Tell pi-cell-actions which call's rows are under the pointer (the header: none).
-				const report = (globalThis as Record<symbol, unknown>)[TOOL_HOVER] as ((hover: unknown) => void) | undefined;
-				if (report && (event.type === "move" || event.type === "press")) {
+				// Report which call's rows are under the pointer (the header: none).
+				if (event.type === "move" || event.type === "press") {
 					const section = frame.sectionAt(event.y);
 					const owner = section && groups().groupOf.get(id)?.members.find((member) => {
 						const state = rows.get(member);
@@ -1246,7 +1252,9 @@ export default function (pi: ExtensionAPI) {
 							state.images?.some((image) => image.view === c));
 					});
 					// Screen row of the hovered call's section, so the badge can sit on it.
-					report(owner ? { head: id, id: owner, top: event.screenY - event.y + section!.y, height: section!.height } : { head: id });
+					pi.events.emit(TOOL_HOVER_EVENT, owner
+						? { version: 1, head: id, id: owner, top: event.screenY - event.y + section!.y, height: section!.height }
+						: { version: 1, head: id });
 				}
 				const result = frame.handleMouse?.(event);
 				return result?.handled ? result : event.type === "click" && event.button === "left" ? { handled: true } : result;

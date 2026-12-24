@@ -11,6 +11,7 @@ Release notes are recorded from 0.1.3 onward.
 
 ### Changed
 
+- Cards answer pi-cell-actions through its versioned `pi.events` channels instead of `globalThis` slots. Group copy needs pi-cell-actions 0.1.5.
 - Collapsed shell call lines have pi-tui Text's `setText`, so other extensions restyle them through that public surface instead of internal fields.
 - Built-in entries cover only the host's tools. `present`, `ask_user` and `wait_for_answers` are no longer top-level rows by default: paste the snippets from the pi-present and pi-agent-ask READMEs into `compact-tools.json` to keep them.
 

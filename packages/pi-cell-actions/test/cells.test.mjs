@@ -121,6 +121,7 @@ test('menu copies a hovered table as CSV through a stubbed fullscreen host', asy
   });
   extension.default({
     on: (name, fn) => { hooks[name] = fn; },
+    events: { emit() {}, on: () => () => {} },
     registerMessageRenderer() {},
     exec: async () => ({ stdout: '', stderr: '', code: 0, killed: false }),
     sendMessage() {},
