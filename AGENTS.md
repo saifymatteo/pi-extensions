@@ -23,6 +23,16 @@ CI is the publisher; a local `npm publish` is reserved for a package's first rel
 2. Attach trust: `npm trust github @saifymatteo/<directory> --repo saifymatteo/pi-extensions --file publish.yml --allow-publish --yes` (or `node scripts/trust-all.mjs`). `npm trust list <name>` should match an existing package's entry.
 3. npm then holds the package pending validation until one release arrives through OIDC: bump a patch version, note "first release through trusted publishing" in its changelog, and release it by tag as above.
 
+## Independent packages
+
+Every package installs and works fully alone; a user picks any subset and customises it through config. A package sees siblings only through public channels:
+
+- Behaviour keyed to another package's tool, message or component lives in the user's config, with the owning package's README carrying the snippet (pi-compact-tools' `tools` map: built-ins cover only Pi's own tools).
+- Optional cross-package features use a versioned `pi.events` channel (`<owner>:<topic>`, payload `{ version: 1, ... }`) that is a no-op when the other side is absent. Duck-typed component shapes, `globalThis` slots and sibling paths are internals.
+- Code two packages need goes in `@saifymatteo/pi-kit` (see "Shared library").
+
+A sibling's name in code appears only as a channel name or in a comment describing its contract.
+
 ## Package JSON config
 
 Every package that reads a JSON config follows one layout:
