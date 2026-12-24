@@ -9,6 +9,10 @@ Release notes are recorded from 0.1.3 onward.
 - `<agent-dir>/extensions/compact-tools.json` sets the card text for each tool by name: summary label, row subject, top-level row, start open or closed, and a fold rule. Tools from other packages, such as pi-blackhole's `recall`, need no release. The file is created on first load with an empty `tools` map; the built-in entries stay in code.
 - Tools without their own call renderer show their configured subject on the call row instead of raw JSON arguments.
 
+### Changed
+
+- Built-in entries cover only the host's tools. `present`, `ask_user` and `wait_for_answers` are no longer top-level rows by default: paste the snippets from the pi-present and pi-agent-ask READMEs into `compact-tools.json` to keep them.
+
 ## [0.1.11] - 2026-12-23
 
 ### Changed

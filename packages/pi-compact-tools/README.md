@@ -20,7 +20,7 @@ This uses your normal personal resources unless you isolate the agent home. Foll
 
 Ctrl+O toggles expansion; child rows retain individual disclosure controls. Changes rendering, not tool execution.
 
-`<agent-dir>/extensions/compact-tools.json` sets how the card shows each tool, by tool name. Use it for tools from other packages. It is created on first load with an empty `tools` map. Each entry merges over the built-in entry for that name, so list only the fields you change. Run `/reload` after an edit. The [schema](schemas/compact-tools.schema.json) describes every field.
+`<agent-dir>/extensions/compact-tools.json` sets how the card shows each tool, by tool name. Built-in entries cover only the host's tools (read, bash, edit, ...). Every other package's tool is yours to configure here; packages such as [pi-agent-ask](../pi-agent-ask/README.md#compact-tools-rows) and [pi-present](../pi-present/README.md#compact-tools-row) carry a snippet in their README. The file is created on first load with an empty `tools` map. An entry for a built-in tool merges over it, so list only the fields you change. Run `/reload` after an edit. The [schema](schemas/compact-tools.schema.json) describes every field.
 
 This entry makes pi-blackhole's `recall` a closed row that stays visible when the card is folded. An error text keeps it a normal folded child:
 

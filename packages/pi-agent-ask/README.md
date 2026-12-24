@@ -32,6 +32,20 @@ Differences from upstream:
 
 Fork-specific docs: [configuration](docs/configuration.md) (config JSON schema: `"$schema": "https://raw.githubusercontent.com/saifymatteo/pi-extensions/main/packages/pi-agent-ask/schemas/pi-agent-ask.schema.json"`), [tool contract](docs/contract.md), [integration events](docs/remote-events.md).
 
+## compact-tools rows
+
+If you use pi-compact-tools, add these entries to `tools` in `<agent-dir>/extensions/compact-tools.json`, then run `/reload`. Answers then stay visible when the card is folded; a queued background form stays a folded child.
+
+```json
+"ask_user": {
+  "label": ["asked", "question form", "question forms"],
+  "topLevel": true,
+  "subject": ["{title}", "{#questions:question:questions}"],
+  "foldWhen": { "details.status": "^queued$" }
+},
+"wait_for_answers": { "label": ["collected", "answer batch", "answer batches"], "topLevel": true, "subject": ["answers"] }
+```
+
 ## Long previews
 
 Long file proposals stay inside Ask's styled preview pane. Use **PageUp/PageDown** to page through the text or **Home/End** to jump to its beginning/end; an overflowing pane shows the visible row range. Options and footer controls stay outside the paged content. These keys continue to control text editing while an answer or note editor is open.

@@ -5,8 +5,8 @@
 // tool-kind icons and explicit status; calls running for 1s stay visible even
 // when the parent is folded. Custom renderers keep their styling and chips.
 // Cards have no background fill. Parent-aligned Skills, failure and top-level
-// result rows (tools with `topLevel` in TOOL_SPECS or compact-tools.json:
-// presented images, ask_user answers) follow the children in call order and
+// result rows (tools with `topLevel` in compact-tools.json, such as a
+// presented image or a question form's answers) follow the children in call order and
 // remain visible when folded. Running rows sit last at the same
 // inset, with five live output lines; their full view opens independently.
 // Image results have independent disclosure rows alongside tools, not nested
@@ -430,9 +430,10 @@ type GroupCall = { id: string; name: string; skill?: boolean; skills: string[]; 
 type Group = { head: string; calls: GroupCall[]; members: string[] };
 
 // --- per-tool specs ----------------------------------------------------------
-// What the card says about each tool by name. TOOL_SPECS are the built-ins;
+// What the card says about each tool by name. TOOL_SPECS cover the host's tools;
 // "tools" in <agent-dir>/extensions/compact-tools.json merges over them field
-// by field, so tools from other packages (pi-blackhole's recall) need no release.
+// by field and is the only place for other packages' tools (each package's
+// README carries its snippet), so compact-tools stays independent of them.
 // - label: [verb, singular, plural] for the folded summary; tools sharing
 //   verb+noun are counted together. Unlisted tools count as "called N tools".
 // - subject: templates for the text after the tool name, on top-level headers
@@ -440,7 +441,7 @@ type Group = { head: string; calls: GroupCall[]; members: string[] };
 // - topLevel: a successful result is a row of the card, visible when folded.
 // - open: a top-level row starts open (default true).
 // - foldWhen: { "text" | "details.<path>": regex }; any match keeps the result
-//   a normal folded child (an ask_user background receipt holds no answers).
+//   a normal folded child (e.g. a queued receipt that holds no answers yet).
 // - summary: "images" counts a top-level row as "showed N images".
 type ToolSpec = {
 	label?: [string, string, string]; subject?: string[]; topLevel?: boolean; open?: boolean;
@@ -457,13 +458,6 @@ const TOOL_SPECS: Record<string, ToolSpec> = {
 	find: { label: ["searched", "pattern", "patterns"] },
 	ls: { label: ["listed", "directory", "directories"] },
 	codemode: { label: ["ran", "script", "scripts"] },
-	present: { topLevel: true, subject: ["{path}"], summary: "images" },
-	// pi-agent-ask: the user's answers stay findable.
-	ask_user: {
-		label: ["asked", "question form", "question forms"], topLevel: true,
-		subject: ["{title}", "{#questions:question:questions}"], foldWhen: { "details.status": "^queued$" },
-	},
-	wait_for_answers: { label: ["collected", "answer batch", "answer batches"], topLevel: true, subject: ["answers"] },
 };
 const OTHER_LABEL: [string, string, string] = ["called", "tool", "tools"];
 
@@ -686,7 +680,7 @@ function card(getSections: () => CallComponent[][], theme: RenderTheme, padding:
 					section.rendered = rendered;
 					// Image protocol payloads/row markers must not pass through text fitting.
 					// They still get both edges, padded with spaces like the image's other rows:
-					// a tall image is stacked strips (pi-present), one marker row every few rows.
+					// a tall image is stacked strips, one marker row every few rows.
 					section.lines = rendered.map((line) => line.includes("\x1b_G") || line.includes("\x1b]1337;File=")
 						? edge ? edge + line + " ".repeat(Math.max(0, inner - visibleWidth(line))) + edge : line
 						: edge + truncateToWidth(line, inner, "", true) + edge);
@@ -1051,8 +1045,8 @@ export default function (pi: ExtensionAPI) {
 				return lines;
 			},
 			invalidate: () => state.result?.invalidate(),
-			// Below the header line, clicks go to the result first (ask_user's
-			// picture rows); anything it does not handle folds the row.
+			// Below the header line, clicks go to the result first (its own
+			// interactive rows); anything it does not handle folds the row.
 			handleMouse(event) {
 				if (!state.topOpen || event.y < 1) return undefined;
 				const handled = state.result?.handleMouse?.({ ...event, y: event.y - 1, height: event.height - 1 });

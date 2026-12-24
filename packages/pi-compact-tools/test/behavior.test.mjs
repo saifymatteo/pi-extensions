@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as tui from '@earendil-works/pi-tui';
 import { loadExtension } from '../../../test/load-extension.mjs';
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -142,6 +142,16 @@ test('top-level rows follow call order: skills, failures and presented images', 
   const hooks = {};
   const branch = [];
   let resolver;
+  // Other packages' tools get their rows from user config (the snippets in their READMEs).
+  const dir = mkdtempSync(join(tmpdir(), 'compact-tools-'));
+  mkdirSync(join(dir, 'extensions'));
+  writeFileSync(join(dir, 'extensions', 'compact-tools.json'), JSON.stringify({ tools: {
+    present: { topLevel: true, subject: ['{path}'], summary: 'images' },
+    ask_user: { label: ['asked', 'question form', 'question forms'], topLevel: true, subject: ['{title}', '{#questions:question:questions}'], foldWhen: { 'details.status': '^queued$' } },
+  } }));
+  const previousDir = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = dir;
+  t.after(() => { process.env.PI_CODING_AGENT_DIR = previousDir; });
   const extension = loadExtension(new URL('../src/index.ts', import.meta.url), {
     '@earendil-works/pi-coding-agent': { AssistantMessageComponent: class { updateContent() {} }, ToolExecutionComponent: class {}, keyHint: (_key, label) => `Ctrl+O ${label}` },
     '@earendil-works/pi-tui': tui,

@@ -12,6 +12,10 @@ Release notes are recorded from 0.1.3 onward.
 
 - pi-compact-tools: `compact-tools.json` sets the card text, top-level rows and fold rules for each tool by name, so tools from other packages need no release.
 
+### Changed
+
+- pi-compact-tools: built-in entries cover only the host's tools. To keep `present`, `ask_user` and `wait_for_answers` as top-level rows, paste the snippets from the pi-present and pi-agent-ask READMEs into `compact-tools.json`.
+
 ## [0.1.45] - 2026-12-23
 
 ### Changed

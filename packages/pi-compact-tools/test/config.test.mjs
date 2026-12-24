@@ -42,12 +42,18 @@ test('schema properties match the default config keys plus $schema', () => {
 
 test('user entries merge over built-ins field by field; a broken file keeps the built-ins', () => {
   const m = load();
-  const merged = m.loadToolSpecs(agentDir({ tools: { ask_user: { open: false } } })).specs.ask_user;
-  assert.equal(merged.open, false);
-  assert.equal(merged.topLevel, true, 'unlisted fields keep the built-in value');
+  const merged = m.loadToolSpecs(agentDir({ tools: { bash: { topLevel: true } } })).specs.bash;
+  assert.equal(merged.topLevel, true);
+  assert.equal(merged.label.join(), 'ran,command,commands', 'unlisted fields keep the built-in value');
   const broken = m.loadToolSpecs(agentDir('{ not json'));
-  assert.equal(broken.specs.ask_user.topLevel, true);
+  assert.equal(broken.specs.bash.label.join(), 'ran,command,commands');
   assert.match(broken.error, /compact-tools: ignoring .*compact-tools\.json/);
+});
+
+test('built-ins name only host tools; other packages\' tools come from user config', () => {
+  const m = load();
+  const { specs } = m.loadToolSpecs(agentDir({ tools: {} }));
+  assert.deepEqual([...Object.keys(specs)].sort(), ['bash', 'codemode', 'edit', 'find', 'grep', 'ls', 'powershell', 'read', 'write']);
 });
 
 test('subject templates: first filled template wins, arrays join, counts take a noun', () => {

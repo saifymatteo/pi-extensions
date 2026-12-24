@@ -11,7 +11,7 @@
     },
     "tools": {
       "type": "object",
-      "description": "Per-tool card text, keyed by tool name. Each entry merges field by field over the built-in entry for that name (read, bash, ask_user, present, ...), so list only the fields you change.",
+      "description": "Per-tool card text, keyed by tool name. Each entry merges field by field over the built-in entry for that name (only host tools: read, bash, edit, ...), so list only the fields you change.",
       "default": {},
       "additionalProperties": { "$ref": "#/$defs/tool" }
     }
