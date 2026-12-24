@@ -4,7 +4,7 @@
 // tok/s is not ported: Pi session entries carry no first/last streamed-token timestamps.
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth, visibleWidth, type Component, type TuiMouseEvent } from "@earendil-works/pi-tui";
-import { DIALOG_OVERLAY, dialogRows, wheelAsArrows } from "./lib/dialog.ts";
+import { DIALOG_OVERLAY, dialogRows, wheelAsArrows } from "@saifymatteo/pi-kit/dialog";
 import { GO_PROVIDER, SORTS, compare, effective, loadBench, loadGoCredits, matches, toRow, type Row, type SortKey } from "./lib/model-go.ts";
 
 type Scope = "go" | "ready" | "all";

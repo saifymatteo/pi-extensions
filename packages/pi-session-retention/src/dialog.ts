@@ -2,7 +2,7 @@ import { posix, win32 } from "node:path";
 import { getMarkdownTheme, type Theme } from "@earendil-works/pi-coding-agent";
 import { Container, Input, Key, Markdown, matchesKey, ScrollView, sliceByColumn, Spacer, stripTerminalSequences, Text, truncateToWidth, visibleWidth, type Component, type Focusable, type KeybindingsManager, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import type { TrashPreview } from "./preview.ts";
-import { dialogRows, wheelAsArrows } from "./lib/dialog.ts";
+import { dialogRows, wheelAsArrows } from "@saifymatteo/pi-kit/dialog";
 
 export type TrashChoice = { value: string; label: string; description: string; search: string; members?: number; group?: string; cwd?: string };
 export type TrashPreviewLoader = (id: string, memberIndex: number, signal: AbortSignal) => Promise<TrashPreview>;

@@ -20,15 +20,14 @@
  * Historical rows retain the old counting heuristic; they cannot be repaired.
  * `buildTracker()` is pure for testing; the default export wires it up to pi.
  */
-import type { ExtensionAPI, ExtensionContext, Theme } from '@earendil-works/pi-coding-agent'
-import { getMarkdownTheme } from '@earendil-works/pi-coding-agent'
-import { Markdown, matchesKey, truncateToWidth, visibleWidth, type Component, type TUI, type TuiMouseEvent } from '@earendil-works/pi-tui'
+import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent'
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { agentMetadata, localTimestamp, logField, markdownCell, usageTimeFormat } from './lib/usage-log.ts'
-import { DIALOG_OVERLAY, dialogRows, wheelAsArrows } from './lib/dialog.ts'
+import { DIALOG_OVERLAY } from '@saifymatteo/pi-kit/dialog'
+import { ReportDialog } from '@saifymatteo/pi-kit/report-dialog'
+import { agentMetadata, localTimestamp, logField, markdownCell, usageTimeFormat } from '@saifymatteo/pi-kit/usage-log'
 
 export interface TrackerEvent {
   event: 'skill:load' | 'skill:complete'
@@ -159,58 +158,6 @@ function summarizeLog(log: string, byAgent = false) {
   }
 }
 
-/** UI-only viewport: opening/closing it never appends session content. */
-export class SkillUsageDialog implements Component {
-  private offset = 0
-  private pageSize = 1
-  private lineCount = 0
-  private readonly document: Markdown
-
-  constructor(private readonly tui: TUI, private readonly theme: Theme, report: string, private readonly done: () => void, private readonly title = 'Skill usage') {
-    this.document = new Markdown(report, 0, 0, getMarkdownTheme())
-  }
-
-  invalidate(): void { this.document.invalidate() }
-
-  render(width: number): string[] {
-    if (width < 1) return []
-    const bodyWidth = Math.max(1, width - 4)
-    const content = this.document.render(bodyWidth)
-    this.lineCount = content.length
-    // Keep the footer visible on short terminals, including after a resize.
-    // Fixed lines: 2 borders, footer.
-    this.pageSize = dialogRows(this.tui, 3)
-    this.offset = Math.max(0, Math.min(this.offset, this.lineCount - this.pageSize))
-    const border = (text: string) => this.theme.fg('border', text)
-    const row = (text: string) => {
-      const fitted = truncateToWidth(text, bodyWidth, '…')
-      return border('┃') + ` ${fitted}${' '.repeat(Math.max(0, bodyWidth - visibleWidth(fitted)))} ` + border('┃')
-    }
-    const title = truncateToWidth(` ${this.title} `, Math.max(0, width - 2), '…')
-    const range = `${this.lineCount ? this.offset + 1 : 0}–${Math.min(this.offset + this.pageSize, this.lineCount)}/${this.lineCount}`
-    const lines = [border(`┏${title}${'━'.repeat(Math.max(0, width - 2 - visibleWidth(title)))}┓`),
-      ...Array.from({ length: this.pageSize }, (_, i) => row(content[this.offset + i] ?? '')),
-      row(this.theme.fg('dim', `Esc close · ↑↓ scroll · PgUp/PgDn · ${range}`)),
-      border(`┗${'━'.repeat(Math.max(0, width - 2))}┛`)]
-    return lines.map((line) => truncateToWidth(line, width, ''))
-  }
-
-  handleMouse(event: TuiMouseEvent) { return wheelAsArrows(event, (key) => this.handleInput(key)) }
-
-  handleInput(data: string): void {
-    if (matchesKey(data, 'escape') || matchesKey(data, 'ctrl+c') || matchesKey(data, 'enter')) return this.done()
-    if (matchesKey(data, 'up')) this.offset--
-    else if (matchesKey(data, 'down')) this.offset++
-    else if (matchesKey(data, 'pageUp')) this.offset -= this.pageSize
-    else if (matchesKey(data, 'pageDown')) this.offset += this.pageSize
-    else if (matchesKey(data, 'home')) this.offset = 0
-    else if (matchesKey(data, 'end')) this.offset = this.lineCount
-    else return
-    this.offset = Math.max(0, Math.min(this.offset, this.lineCount - this.pageSize))
-    this.tui.requestRender()
-  }
-}
-
 export default function register(pi: ExtensionAPI): void {
   const agentDir = process.env.PI_CODING_AGENT_DIR || join(homedir(), '.pi', 'agent')
   const logPath = join(agentDir.replace(/^~(?=$|[\\/])/, homedir()), 'skill-usage.log')
@@ -307,7 +254,7 @@ export default function register(pi: ExtensionAPI): void {
         if (skipped) lines.push('', `Skipped ${skipped} malformed log row(s).`)
         lines.push('', `Log: ${normalize(logPath).replace(/[\x00-\x1f\x7f-\x9f]/g, ' ')}`)
         await ctx.ui.custom<void>((tui, theme, _keybindings, done) =>
-          new SkillUsageDialog(tui, theme, lines.join('\n'), done), DIALOG_OVERLAY)
+          new ReportDialog(tui, theme, lines.join('\n'), done, 'Skill usage'), DIALOG_OVERLAY)
       } catch (error) {
         ctx.ui.notify(`Could not show skill usage: ${error instanceof Error ? error.message : String(error)}`, 'error')
       }

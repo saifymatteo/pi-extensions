@@ -58,7 +58,14 @@ assert.deepEqual(kit.publishConfig, { access: 'public' });
 assert.equal(kit.dependencies, undefined, 'pi-kit imports only Node built-ins and host peers');
 for (const [subpath, target] of Object.entries(kit.exports)) assert.ok(existsSync(resolve(root, 'lib/pi-kit', target)), `pi-kit: export ${subpath} -> missing ${target}`);
 for (const { directory } of inventory.extensions.filter(e => e.deprecated)) assert.ok(!existsSync(resolve(root, 'collection', `${directory}.ts`)), `${directory}: deprecated, remove its collection wrapper`);
-for (const directory of actual) assert.ok(!existsSync(resolve(root, 'packages', directory, 'src/settings-dialog.ts')), `${directory}: import @saifymatteo/pi-kit/settings-dialog instead of copying it`);
+const kitModules = new Map(Object.entries(kit.exports).map(([subpath, target]) => [readFileSync(resolve(root, 'lib/pi-kit', target), 'utf8'), subpath.slice(2)]));
+for (const directory of actual) {
+  const src = resolve(root, 'packages', directory, 'src');
+  for (const file of existsSync(src) ? files(src) : []) {
+    const copied = kitModules.get(readFileSync(file, 'utf8'));
+    assert.ok(!copied, `${relative(root, file)}: import @saifymatteo/pi-kit/${copied} instead of copying it`);
+  }
+}
 assert.equal(readFileSync(resolve(root, 'packages/pi-decisions/schemas/service-models.schema.json'), 'utf8'), readFileSync(resolve(root, 'packages/pi-tts/schemas/service-models.schema.json'), 'utf8'), 'service-models schema copies drift');
 for (const skillPath of manifest.pi.skills ?? []) {
   assert.ok(existsSync(resolve(root, skillPath)), `root: skill path not found: ${skillPath}`);

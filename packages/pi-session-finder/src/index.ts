@@ -1,6 +1,6 @@
 import { SessionManager, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Key, matchesKey, truncateToWidth, visibleWidth, type Component, type TuiMouseEvent } from "@earendil-works/pi-tui";
-import { DIALOG_OVERLAY, dialogRows, wheelAsArrows } from "./lib/dialog.ts";
+import { DIALOG_OVERLAY, dialogRows, wheelAsArrows } from "@saifymatteo/pi-kit/dialog";
 import { createReadStream } from "node:fs";
 import { readdir, stat, unlink } from "node:fs/promises";
 import { homedir } from "node:os";

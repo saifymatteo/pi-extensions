@@ -67,7 +67,7 @@ test('native fullscreen overlay routes physical paging input to Trash', { skip: 
   try {
     writeFileSync(join(home, 'settings.json'), JSON.stringify({ tuiMode: 'fullscreen', quietStartup: true }));
     const dialogModule = fileURLToPath(new URL('../src/dialog.ts', import.meta.url));
-    const overlayModule = fileURLToPath(new URL('../src/lib/dialog.ts', import.meta.url));
+    const overlayModule = fileURLToPath(import.meta.resolve('@saifymatteo/pi-kit/dialog'));
     const probe = join(home, 'probe.mjs');
     writeFileSync(probe, `${instrument}\nconst report = ${JSON.stringify(report)};\n${DIALOG_PROBE.replaceAll('dialogModule', JSON.stringify(dialogModule)).replaceAll('overlayModule', JSON.stringify(overlayModule))}`);
     child = pty.spawn(process.execPath, [STOCK, '--offline', '--no-session', '--no-approve', '--no-extensions', '--no-skills', '--no-context-files', '--no-themes', '--no-mcp', '--no-prompt-templates', '-e', probe], {

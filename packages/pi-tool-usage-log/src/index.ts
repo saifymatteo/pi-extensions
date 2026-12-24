@@ -8,9 +8,9 @@ import { appendFileSync, mkdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { SkillUsageDialog } from './skill-usage-log.ts'
-import { DIALOG_OVERLAY } from './lib/dialog.ts'
-import { agentMetadata, localTimestamp, logField, markdownCell, usageTimeFormat } from './lib/usage-log.ts'
+import { DIALOG_OVERLAY } from '@saifymatteo/pi-kit/dialog'
+import { ReportDialog } from '@saifymatteo/pi-kit/report-dialog'
+import { agentMetadata, localTimestamp, logField, markdownCell, usageTimeFormat } from '@saifymatteo/pi-kit/usage-log'
 
 export interface ToolUsageRecord {
   version: 1
@@ -224,7 +224,7 @@ export default function register(pi: ExtensionAPI): void {
         if (skipped) lines.push('', `Skipped ${skipped} malformed log row(s).`)
         lines.push('', `Log: ${markdownCell(logPath.replaceAll('\\', '/'))}`)
         await ctx.ui.custom<void>((tui, theme, _keybindings, done) =>
-          new SkillUsageDialog(tui, theme, lines.join('\n'), done, 'Tool usage'), DIALOG_OVERLAY)
+          new ReportDialog(tui, theme, lines.join('\n'), done, 'Tool usage'), DIALOG_OVERLAY)
       } catch (error) {
         ctx.ui.notify(`Could not show tool usage: ${error instanceof Error ? error.message : String(error)}`, 'error')
       }

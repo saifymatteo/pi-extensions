@@ -9,7 +9,7 @@ import { RETENTION_MS, RetentionStore, pathKey, type Guard } from "./core.ts";
 import { maintenanceGuard, withLock, RetentionBusyError } from "./safety.ts";
 import { SessionRegistry } from "./sessions.ts";
 import type { TrashChoice } from "./dialog.ts";
-import { DIALOG_OVERLAY } from "./lib/dialog.ts";
+import { DIALOG_OVERLAY } from "@saifymatteo/pi-kit/dialog";
 
 const DAY = 24 * 60 * 60 * 1000;
 type State = { approved: boolean; paused: boolean; lastRun: number };

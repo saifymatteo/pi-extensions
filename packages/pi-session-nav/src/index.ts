@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Key, matchesKey, truncateToWidth, visibleWidth, type Component, type TuiMouseEvent } from "@earendil-works/pi-tui";
-import { DIALOG_OVERLAY, dialogRows, wheelAsArrows } from "./lib/dialog.ts";
+import { DIALOG_OVERLAY, dialogRows, wheelAsArrows } from "@saifymatteo/pi-kit/dialog";
 
 type Entry = { id: string; type: string; firstKeptEntryId?: string; message?: { role?: string; content?: unknown; timestamp?: number } };
 type NavItem = { id: string; role: string; preview: string; timestamp: number; available: boolean };
