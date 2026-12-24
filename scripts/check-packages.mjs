@@ -9,6 +9,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const json = path => JSON.parse(readFileSync(path, 'utf8'));
 const manifest = json(resolve(root, 'package.json'));
 const inventory = json(resolve(root, 'inventory.json'));
+// Deprecated packages stay publishable but leave the collection.
+const collected = inventory.extensions.filter(e => !e.deprecated);
 for (const [path, preview] of [
   ['package.json', 'demo.gif'],
   ...inventory.extensions.map(({ directory }) => [`packages/${directory}/package.json`, `packages/${directory}/screenshot.png`]),
@@ -34,18 +36,18 @@ assert.equal(manifest.license, 'AGPL-3.0-only');
 assert.deepEqual(manifest.publishConfig, { access: 'public' });
 assert.ok(manifest.files.includes('packages'), 'Root tarball must bundle the packages');
 // The collection adds one entry of its own: the /pi-extensions hub, loaded last.
-assert.deepEqual([...manifest.pi.extensions].sort(), [...inventory.extensions.map(e => `./collection/${e.directory}.ts`), './collection/pi-extensions.ts'].sort());
+assert.deepEqual([...manifest.pi.extensions].sort(), [...collected.map(e => `./collection/${e.directory}.ts`), './collection/pi-extensions.ts'].sort());
 assert.equal(manifest.pi.extensions.at(-1), './collection/pi-extensions.ts', 'The hub loads after every package');
 assert.equal(manifest.pi.extensions[0], './collection/pi-load-pi-dotenv.ts', 'Load environment before configured services');
-for (const { directory } of inventory.extensions) {
+for (const { directory } of collected) {
   assert.equal(readFileSync(resolve(root, 'collection', `${directory}.ts`), 'utf8'), `import extension from "../packages/${directory}/src/index.ts";\nimport { gate } from "./gate.ts";\n\nexport default gate("${directory}", extension);\n`, `collection/${directory}.ts: wrapper drift`);
 }
-assert.deepEqual(json(resolve(root, 'schemas/pi-extensions.schema.json')).properties.disabled.items.enum, inventory.extensions.map(e => e.directory), 'Collection schema drift');
+assert.deepEqual(json(resolve(root, 'schemas/pi-extensions.schema.json')).properties.disabled.items.enum, collected.map(e => e.directory), 'Collection schema drift');
 {
   // /pi-extensions lists every package by gate name.
   const hub = readFileSync(resolve(root, 'collection/pi-extensions.ts'), 'utf8');
   const listed = [...hub.slice(hub.indexOf('const PACKAGES'), hub.indexOf('];', hub.indexOf('const PACKAGES'))).matchAll(/"(pi-[a-z0-9-]+)"/g)].map(m => m[1]);
-  assert.deepEqual(listed, inventory.extensions.map(e => e.directory), 'collection/pi-extensions.ts PACKAGES drift from inventory.json');
+  assert.deepEqual(listed, collected.map(e => e.directory), 'collection/pi-extensions.ts PACKAGES drift from inventory.json');
 }
 // Shared code lives in the @saifymatteo/pi-kit library (lib/pi-kit), never copied into a package.
 const kit = json(resolve(root, 'lib/pi-kit/package.json'));
@@ -55,6 +57,7 @@ assert.equal(kit.license, 'AGPL-3.0-only');
 assert.deepEqual(kit.publishConfig, { access: 'public' });
 assert.equal(kit.dependencies, undefined, 'pi-kit imports only Node built-ins and host peers');
 for (const [subpath, target] of Object.entries(kit.exports)) assert.ok(existsSync(resolve(root, 'lib/pi-kit', target)), `pi-kit: export ${subpath} -> missing ${target}`);
+for (const { directory } of inventory.extensions.filter(e => e.deprecated)) assert.ok(!existsSync(resolve(root, 'collection', `${directory}.ts`)), `${directory}: deprecated, remove its collection wrapper`);
 for (const directory of actual) assert.ok(!existsSync(resolve(root, 'packages', directory, 'src/settings-dialog.ts')), `${directory}: import @saifymatteo/pi-kit/settings-dialog instead of copying it`);
 assert.equal(readFileSync(resolve(root, 'packages/pi-decisions/schemas/service-models.schema.json'), 'utf8'), readFileSync(resolve(root, 'packages/pi-tts/schemas/service-models.schema.json'), 'utf8'), 'service-models schema copies drift');
 for (const skillPath of manifest.pi.skills ?? []) {

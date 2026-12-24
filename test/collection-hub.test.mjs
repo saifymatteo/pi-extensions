@@ -43,7 +43,7 @@ function ctx({ keys = [], select, idle = true, notes = [] }) {
 
 test('/pi-extensions settings turns a package off and back on in pi-extensions.json', async t => {
   const h = setup(t);
-  const index = inventory.extensions.findIndex(e => e.directory === 'pi-tts');
+  const index = h.hub.PACKAGES.indexOf('pi-tts');
   const toggleTts = [...Array(index).fill('\u001b[B'), ' ', String.fromCharCode(19)];
   await h.command.handler('settings', ctx({ keys: toggleTts }));
   const file = join(h.agentDir, 'extensions', 'pi-extensions.json');
