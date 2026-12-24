@@ -229,3 +229,20 @@ test('answers a versioned tool-group request with the calls its card draws', t =
   h.events.emit('pi-cell-actions:tool-group', { version: 2, head: 'first', reply: ids => replies.push(ids) });
   assert.deepEqual(replies, [['first', 'second']]);
 });
+
+test('the pointer on a divider row reports the call above it', t => {
+  const h = harness(t);
+  h.persist(user('go'));
+  h.persist(assistant([call('first'), call('second')]));
+  h.emit('agent_end');
+  const hovers = [];
+  h.events.on('pi-cell-actions:tool-hover', hover => hovers.push(hover));
+  const ctx = id => ({ toolCallId: id, [Symbol.for('compact-tools.tuiContext')]: true, expanded: true, isPartial: false, invalidate() {} });
+  h.resolver('bash', () => undefined).renderCall({ command: 'second' }, theme, ctx('second'));
+  const card = h.resolver('bash', () => undefined).renderCall({ command: 'first' }, theme, ctx('first'));
+  const lines = card.render(90);
+  const row = lines.findIndex(line => line.includes('$ first'));
+  assert.match(lines[row + 1], /^├─+┤$/, lines.join('\n'));
+  card.handleMouse({ type: 'move', x: 10, y: row + 1, screenY: row + 1, width: 90, height: lines.length });
+  assert.equal(hovers.at(-1)?.id, 'first', JSON.stringify(hovers));
+});

@@ -708,8 +708,11 @@ function card(getSections: () => CallComponent[][], theme: RenderTheme, padding:
 			output = { frame, lines };
 			return lines;
 		},
+		// The rule row below a section counts as part of it, so the pointer on a
+		// divider still names a call instead of falling through to the card.
 		sectionAt(y: number) {
-			return layout.find((section) => y >= section.y && y < section.y + section.height);
+			const rule = inset ? 1 : 0;
+			return layout.find((section) => y >= section.y && y < section.y + section.height + rule);
 		},
 		handleMouse(event) {
 			if (event.x < inset || event.x >= inner + inset) return undefined;
