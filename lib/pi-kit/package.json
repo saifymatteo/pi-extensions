@@ -1,12 +1,15 @@
 {
   "name": "@saifymatteo/pi-kit",
   "version": "0.1.2",
-  "description": "Shared helpers for @saifymatteo Pi extensions: the /<command> settings dialog. A library, not a Pi package.",
+  "description": "Shared helpers for @saifymatteo Pi extensions: settings and report dialogs, overlay sizing, usage-log formatting. A library, not a Pi package.",
   "license": "AGPL-3.0-only",
   "type": "module",
   "exports": {
     "./settings-dialog": "./src/settings-dialog.ts",
-    "./index-tools": "./src/index-tools.ts"
+    "./index-tools": "./src/index-tools.ts",
+    "./dialog": "./src/dialog.ts",
+    "./report-dialog": "./src/report-dialog.ts",
+    "./usage-log": "./src/usage-log.ts"
   },
   "files": [
     "src",
