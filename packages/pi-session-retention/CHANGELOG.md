@@ -4,6 +4,12 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+## [0.1.11] - 2026-12-24
+
+### Changed
+
+- Dialog sizing comes from `@saifymatteo/pi-kit` instead of a bundled copy; no visible change.
+
 ## [0.1.10] - 2026-12-02
 
 ### Changed

@@ -4,6 +4,8 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+## [0.1.46] - 2026-12-24
+
 ### Removed
 
 - pi-decisions is deprecated and the collection no longer loads it. Pi 1.11 declares decision models in `models.json` (`"type": "classifier"`) and calls them through `codemode`. Move classifier entries from `service-models.json` to `models.json`; see the pi-decisions README. A `pi-decisions` entry in `pi-extensions.json` `disabled` is now ignored.

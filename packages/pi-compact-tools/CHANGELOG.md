@@ -4,6 +4,8 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+## [0.1.12] - 2026-12-24
+
 ### Added
 
 - `<agent-dir>/extensions/compact-tools.json` sets the card text for each tool by name: summary label, row subject, top-level row, start open or closed, and a fold rule. Tools from other packages, such as pi-blackhole's `recall`, need no release. The file is created on first load with an empty `tools` map; the built-in entries stay in code.

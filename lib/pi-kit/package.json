@@ -1,6 +1,6 @@
 {
   "name": "@saifymatteo/pi-kit",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Shared helpers for @saifymatteo Pi extensions: settings and report dialogs, overlay sizing, usage-log formatting. A library, not a Pi package.",
   "license": "AGPL-3.0-only",
   "type": "module",

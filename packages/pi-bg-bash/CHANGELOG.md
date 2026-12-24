@@ -4,6 +4,8 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-24
+
 ### Changed
 
 - The Background badge uses only pi-tui Text's `setText` on the call line. With pi-compact-tools, a collapsed row shows the badge from pi-compact-tools 0.1.12.

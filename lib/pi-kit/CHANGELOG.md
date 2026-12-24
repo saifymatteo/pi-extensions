@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-24
+
 ### Added
 
 - `dialog`, `report-dialog` and `usage-log`, shared by pi-model-go, pi-session-finder, pi-session-nav, pi-session-retention, pi-skill-usage-log and pi-tool-usage-log instead of a copy in each.

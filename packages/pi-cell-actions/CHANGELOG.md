@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-24
+
 ### Changed
 
 - On a multi-call card, the header's buttons read **all output** / **all input**; an expanded call's menu copies only that call, without the repeated group copies.

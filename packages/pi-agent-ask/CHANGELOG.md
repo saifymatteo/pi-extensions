@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-24
+
 ### Changed
 
 - Answer cards show a chosen option once, on its `●` row. The `❯` row appears only for a typed custom answer or an unanswered question, and a note on the one chosen option reads `Note:` without repeating its label.
