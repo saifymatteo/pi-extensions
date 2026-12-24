@@ -11,6 +11,7 @@ Release notes are recorded from 0.1.3 onward.
 
 ### Changed
 
+- Collapsed shell call lines have pi-tui Text's `setText`, so other extensions restyle them through that public surface instead of internal fields.
 - Built-in entries cover only the host's tools. `present`, `ask_user` and `wait_for_answers` are no longer top-level rows by default: paste the snippets from the pi-present and pi-agent-ask READMEs into `compact-tools.json` to keep them.
 
 ## [0.1.11] - 2026-12-23

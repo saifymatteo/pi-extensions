@@ -149,6 +149,12 @@ class ShellCallLine {
 		this.theme = theme;
 	}
 
+	// Same surface as pi-tui's Text, so outer resolvers can restyle the line.
+	setText(text: string): void {
+		this.text = text;
+		this.invalidate();
+	}
+
 	setPaddingX(paddingX: number): void {
 		this.paddingX = paddingX;
 		this.invalidate();
@@ -714,19 +720,14 @@ function card(getSections: () => CallComponent[][], theme: RenderTheme, padding:
 	};
 }
 
-// bg-bash's outer resolver badges `text` after renderCall returns. Forward
-// that mutation to the inner call, never to the card's summary or border.
+// An outer resolver may restyle a call line through pi-tui Text's surface
+// (`text`, `setText`). Forward it to the inner call, never to the card's
+// summary or border.
 function badgeTarget(wrapper: CallComponent, child: CallComponent | undefined): CallComponent {
 	const target = child as { text?: string; setText?(text: string): void } | undefined;
-	if (typeof target?.text === "string") {
-		Object.defineProperty(wrapper, "text", {
-			get: () => target.text,
-			set: (text: string) => {
-				if (target.setText) target.setText(text);
-				else target.text = text;
-				child!.invalidate();
-			},
-		});
+	if (typeof target?.text === "string" && typeof target.setText === "function") {
+		Object.defineProperty(wrapper, "text", { get: () => target.text });
+		Object.assign(wrapper, { setText: (text: string) => { target.setText!(text); child!.invalidate(); } });
 	}
 	return wrapper;
 }

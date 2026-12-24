@@ -49,7 +49,7 @@ function harness(t) {
     toolCallId: id, [Symbol.for('compact-tools.tuiContext')]: true,
     expanded: false, isPartial: false, invalidate: () => invalidated.push(id),
   }).render(90).join('\n');
-  return { emit, persist, render, invalidated, tick: () => activity?.() };
+  return { emit, persist, render, invalidated, tick: () => activity?.(), resolver: (...args) => resolver(...args) };
 }
 
 test('new request thinking does not appear in the previous tool card', t => {
@@ -197,4 +197,18 @@ test('top-level rows follow call order: skills, failures and presented images', 
   component.render(90);
   component.handleMouse({ type: 'click', button: 'left', x: 4, y: lines.findIndex(line => line.includes('ANSWER BODY')), width: 90, height: lines.length });
   assert.deepEqual(clicks, [0], card);
+});
+
+test('an outer resolver restyles a shell call line through Text\'s setText', t => {
+  const h = harness(t);
+  h.persist(user('go'));
+  h.persist(assistant([call('first'), call('second')]));
+  h.emit('agent_end');
+  // Collapsed: the call line is compact-tools' own capped component, not a pi-tui Text.
+  const ctx = id => ({ toolCallId: id, [Symbol.for('compact-tools.tuiContext')]: true, expanded: false, isPartial: false, invalidate() {} });
+  const line = h.resolver('bash', () => undefined).renderCall({ command: 'second' }, theme, ctx('second'));
+  assert.equal(typeof line.setText, 'function', 'call components expose pi-tui Text\'s setText');
+  line.setText(`[BG] ${line.text}`);
+  const card = h.resolver('bash', () => undefined).renderCall({ command: 'first' }, theme, { ...ctx('first'), expanded: true }).render(90).join('\n');
+  assert.match(card, /\[BG\] \$ second/, card);
 });
