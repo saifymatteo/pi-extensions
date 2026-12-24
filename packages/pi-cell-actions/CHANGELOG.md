@@ -4,6 +4,7 @@
 
 ### Changed
 
+- On a multi-call card, the header's buttons read **all output** / **all input**; an expanded call's menu copies only that call, without the repeated group copies.
 - Multi-call cards join in through the versioned `pi-cell-actions:tool-group` and `pi-cell-actions:tool-hover` events instead of `globalThis` slots; see Integration events in the README. Group copy on pi-compact-tools cards needs pi-compact-tools 0.1.12.
 
 ## [0.1.4] - 2026-12-02

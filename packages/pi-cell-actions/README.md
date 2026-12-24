@@ -11,7 +11,7 @@ Hover any cell of the transcript for a yellow `⋯` badge at its top-right. Mess
 | Paragraph, list, quote or heading | copy (its Markdown source) |
 | Code block | copy (code only, no fences or line numbers); `bash`/`sh`/`shell`/`zsh` blocks also **run** |
 | Table | copy markdown, copy TSV, copy CSV |
-| Tool call | copy input (JSON arguments), copy output (text result). On a multi-call card (such as pi-compact-tools), the header copies the whole group; an expanded call copies itself, with **all input** / **all output** for the group |
+| Tool call | copy input (JSON arguments), copy output (text result). On a multi-call card (such as pi-compact-tools), the header offers **all input** / **all output** for every call; an expanded call copies only itself |
 
 The clicked button shows `✓ copied` for 1.5 s. Pi's built-in `/copy` still copies the last reply from the keyboard.
 

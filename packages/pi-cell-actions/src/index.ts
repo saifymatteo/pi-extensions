@@ -223,8 +223,8 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	/**
-	 * A tool card. On a pi-compact-tools group, the header row is the whole group,
-	 * and an expanded call's rows are that call, with the group's copies after its own.
+	 * A tool card. On a multi-call card the header copies every call ("all"), and an
+	 * expanded call's rows copy only that call.
 	 */
 	function toolCell(component: ToolLike, event: TuiMouseEvent): Cell {
 		const top = event.screenY - event.y;
@@ -249,18 +249,18 @@ export default function (pi: ExtensionAPI) {
 				actions: () => [
 					copy("copy output", join(output, id)),
 					{ ...copy("copy input", join(input, id)), primary: true },
-					copy("all output", join(output)),
-					copy("all input", join(input)),
 				],
 			};
 		}
+		const group = toolCalls(component).length > 1;
+		const verb = group ? "all" : "copy";
 		return {
 			key: `tool:${component.toolCallId}`,
-			name: toolCalls(component).length > 1 ? "tool group" : "tool call",
+			name: group ? "tool group" : "tool call",
 			top: top + firstText((component as unknown as Component).render(event.width), 0),
 			left,
 			right,
-			actions: () => [copy("copy output", join(output)), { ...copy("copy input", join(input)), primary: true }],
+			actions: () => [copy(`${verb} output`, join(output)), { ...copy(`${verb} input`, join(input)), primary: true }],
 		};
 	}
 
