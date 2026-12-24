@@ -358,7 +358,7 @@ function processAlive(pid: number): boolean {
 }
 
 // Render a finished-message body with left padding matching other custom
-// messages, no background box - compact-tools aesthetic.
+// messages, no background box.
 function shortenPath(path: string): string {
 	const home = homedir();
 	return path.startsWith(home) ? `~${path.slice(home.length)}` : path;
@@ -787,7 +787,7 @@ function isWaitForSleep(toolName: string, command: string): boolean {
 // covers the powershell tool, which is registered later on session_start, and
 // delegates non-background calls to the shell renderer untouched. Note: a
 // resolver registered earlier that fully owns bash/powershell without calling
-// next() (compact-tools does this for known names) would shadow this badge.
+// next() would shadow this badge.
 function registerBackgroundCallBadge(pi: ExtensionAPI): void {
 	pi.registerToolRenderer((toolName, next) => {
 		if (toolName !== "bash" && toolName !== "powershell") return next();
@@ -803,20 +803,12 @@ function registerBackgroundCallBadge(pi: ExtensionAPI): void {
 				const comp = baseRenderCall(args, theme, context);
 				if ((args as { background?: boolean } | undefined)?.background !== true) return comp;
 				// Reuse the underlying call component rather than re-deriving the shell
-				// line, so its formatting (compact-tools' collapsed cap, pi's command
-				// fallback and timeout suffix) stays the single source of truth; only
-				// prefix the badge. Underlying renderers may return a pi-tui Text (with
-				// setText) or a duck-typed component with a mutable `text` field and a
-				// cache to invalidate (compact-tools' ShellCallLine), so handle both.
-				const line = comp as unknown as { text?: unknown; setText?: (t: string) => void; invalidate?: () => void };
-				if (typeof line.text !== "string") return comp;
-				const badged = `${theme.inverse(theme.bold(" Background "))} ${line.text}`;
-				if (typeof line.setText === "function") {
-					line.setText(badged);
-				} else {
-					line.text = badged;
-					line.invalidate?.();
-				}
+				// line, so its formatting stays the single source of truth; only prefix
+				// the badge through pi-tui Text's surface (`text`, `setText`). Any other
+				// component is left unbadged.
+				const line = comp as unknown as { text?: unknown; setText?: (t: string) => void };
+				if (typeof line.text !== "string" || typeof line.setText !== "function") return comp;
+				line.setText(`${theme.inverse(theme.bold(" Background "))} ${line.text}`);
 				return comp;
 			},
 		};
@@ -828,13 +820,13 @@ function registerBackgroundCallBadge(pi: ExtensionAPI): void {
 // ---------------------------------------------------------------------------
 
 // Collapsed cap for the delivered result line: at most this many visual
-// (wrapped) lines, mirroring compact-tools' shell call-line behavior — the
+// (wrapped) lines, like a capped shell call line — the
 // overflow is cut off at terminal width with a dim hint naming the hidden
 // line count. Measured in rendered lines so it adapts to terminal width.
 const MAX_RESULT_LINES = 1;
 
 // Cut text to maxLines visual lines at the given width, appending the same
-// "… (+N more lines)" hint compact-tools uses.
+// "… (+N more lines)" hint.
 function capLines(text: string, maxLines: number, width: number, theme: any): readonly string[] {
 	const lines = new Text(text, 0, 0).render(width);
 	if (lines.length <= maxLines) return lines;
@@ -935,7 +927,7 @@ export default function (pi: ExtensionAPI) {
 	// Housekeeping: remove stale pi-bg-* temp files from past sessions.
 	sweepOldJobFiles();
 
-	// Style bg-bash result deliveries like a compact-tools shell row on the
+	// Style bg-bash result deliveries like a compact shell row on the
 	// purple customMessage background: collapsed = single capped ✓/✗ status line,
 	// click or ctrl+o expands to command, output tail, stderr, and the dimmed
 	// full-output path. Both states start with the inverted "Background" chip.
