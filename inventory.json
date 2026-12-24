@@ -31,7 +31,8 @@
       "directory": "pi-compact-tools"
     },
     {
-      "directory": "pi-decisions"
+      "directory": "pi-decisions",
+      "deprecated": true
     },
     {
       "directory": "pi-draft"

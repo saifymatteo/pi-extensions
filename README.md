@@ -93,7 +93,6 @@ Each directory under `packages/` is an independently loadable, independently pub
 | [pi-wait](packages/pi-wait) | Join background jobs (shell:/agent:) with lease-based delivery | <a href="packages/pi-wait"><img src="packages/pi-wait/screenshot.png" width="280" alt="pi-wait screenshot"></a> |
 | [pi-codegraph](packages/pi-codegraph) | CodeGraph CLI adapter: explore tool plus index auto-init/sync | <a href="packages/pi-codegraph"><img src="packages/pi-codegraph/screenshot.png" width="280" alt="pi-codegraph screenshot"></a> |
 | [pi-zvec](packages/pi-zvec) | Workspace search via the zg CLI: exact, lexical, semantic, hybrid | <a href="packages/pi-zvec"><img src="packages/pi-zvec/screenshot.png" width="280" alt="pi-zvec screenshot"></a> |
-| [pi-decisions](packages/pi-decisions) | Agent-facing classify tool backed by configured Decisions endpoints | <a href="packages/pi-decisions"><img src="packages/pi-decisions/screenshot.png" width="280" alt="pi-decisions screenshot"></a> |
 | [pi-tts](packages/pi-tts) | Generate WAV files through an OpenAI-compatible speech endpoint | <a href="packages/pi-tts"><img src="packages/pi-tts/screenshot.png" width="280" alt="pi-tts screenshot"></a> |
 | [pi-vision](packages/pi-vision) | Describe images for text-only models via a configured vision chain | <a href="packages/pi-vision"><img src="packages/pi-vision/screenshot.png" width="280" alt="pi-vision screenshot"></a> |
 | [pi-9router](packages/pi-9router) | 9Router provider from the router's own `/v1/models`, plus fetch/search/transcribe tools | <a href="packages/pi-9router"><img src="packages/pi-9router/screenshot.png" width="280" alt="pi-9router screenshot"></a> |
@@ -106,6 +105,14 @@ Each directory under `packages/` is an independently loadable, independently pub
 | [pi-root-guard](packages/pi-root-guard) | Block agent writes into the Pi and Claude config roots | <a href="packages/pi-root-guard"><img src="packages/pi-root-guard/screenshot.png" width="280" alt="pi-root-guard screenshot"></a> |
 | [pi-skill-usage-log](packages/pi-skill-usage-log) | Log which skills were actually used; `/skill-usage` summary | <a href="packages/pi-skill-usage-log"><img src="packages/pi-skill-usage-log/screenshot.png" width="280" alt="pi-skill-usage-log screenshot"></a> |
 | [pi-tool-usage-log](packages/pi-tool-usage-log) | Passive log of tool executions (names and status, never contents) | <a href="packages/pi-tool-usage-log"><img src="packages/pi-tool-usage-log/screenshot.png" width="280" alt="pi-tool-usage-log screenshot"></a> |
+
+### Deprecated
+
+Deprecated packages stay on npm for existing installs, get no new features, and are not loaded by the collection.
+
+| Package | Replacement |
+| --- | --- |
+| [pi-decisions](packages/pi-decisions) | Pi 1.11 declares decision models in `models.json` (`"type": "classifier"`) and calls them from `codemode` with `models.classify()`. See the package README to migrate. |
 
 ## Individual and collection loading
 
@@ -124,7 +131,7 @@ pi install git:github.com/saifymatteo/pi-extensions
 pi install npm:@saifymatteo/pi-extensions   # after the first root release
 ```
 
-The root manifest explicitly lists every package, matching the monorepo collection pattern. **Loading the root enables all listed resources**, including shell overrides, guardrails, UI patches, logging, and session housekeeping. It is not the recommended first test. Impact is small and measured: loading everything adds about 1.7k tokens to the first-turn context window on stock Pi; only bg-bash, zvec, codegraph, wait, and vision contribute — the rest register hooks, commands, or UI patches that cost nothing until used. Pi's package resource filters can select only particular root entrypoints. Prefer one package at a time while evaluating compatibility, and do not combine the root collection with individually installed packages from this repository: they are different package identities, so commands and hooks can duplicate.
+The root manifest explicitly lists every package except deprecated ones, matching the monorepo collection pattern. **Loading the root enables all listed resources**, including shell overrides, guardrails, UI patches, logging, and session housekeeping. It is not the recommended first test. Impact is small and measured: loading everything adds about 1.7k tokens to the first-turn context window on stock Pi; only bg-bash, zvec, codegraph, wait, and vision contribute — the rest register hooks, commands, or UI patches that cost nothing until used. Pi's package resource filters can select only particular root entrypoints. Prefer one package at a time while evaluating compatibility, and do not combine the root collection with individually installed packages from this repository: they are different package identities, so commands and hooks can duplicate.
 
 The collection adds `/pi-extensions`: it picks any loaded package's settings dialog, and `/pi-extensions settings` turns packages on or off. Either way, run `/reload` afterwards. The switches live in `<agent-dir>/extensions/pi-extensions.json` (`~/.pi/agent/extensions/pi-extensions.json` by default):
 

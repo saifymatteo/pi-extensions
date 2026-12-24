@@ -53,7 +53,6 @@
 			"./collection/pi-codeblock-borders.ts",
 			"./collection/pi-codegraph.ts",
 			"./collection/pi-compact-tools.ts",
-			"./collection/pi-decisions.ts",
 			"./collection/pi-draft.ts",
 			"./collection/pi-flow.ts",
 			"./collection/pi-model-go.ts",

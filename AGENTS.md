@@ -33,7 +33,18 @@ Every package that reads a JSON config follows one layout:
 - Schema: hand-written `packages/<pkg>/schemas/<name>.schema.json` (draft 2020-12), listed in the manifest `files`. Its `$id` and the `$schema` value users write is the unversioned `https://raw.githubusercontent.com/saifymatteo/pi-extensions/main/packages/<pkg>/schemas/<name>.schema.json`, matching the root `schemas/pi-extensions.schema.json`; it needs no bump at release. Every property carries a `description`, and a `default` when one exists.
 - Runtime: the loader accepts and ignores a top-level `$schema`. A package that saves its config sets `$schema` to that URL only when the key is absent and keeps any existing value; the URL is a constant, never read from `package.json`. Exception: pi-orchestrator also replaces a version-pinned jsdelivr URL that its released versions wrote.
 - Drift: a package test asserts that the schema's top-level properties equal the default-config keys plus `$schema`. Schemas are never a runtime validation gate.
-- `service-models.json` is shared by pi-decisions and pi-tts; each ships an identical copy of its schema, and `scripts/check-packages.mjs` asserts the copies match.
+- `service-models.json` is shared by pi-decisions (deprecated) and pi-tts; each ships an identical copy of its schema, and `scripts/check-packages.mjs` asserts the copies match.
+
+## Deprecated packages
+
+A package superseded by a Pi feature is deprecated, not deleted: it stays in `packages/` and `inventory.json` with `"deprecated": true`, so it can still publish.
+
+- Drop it from the collection: its `collection/<pkg>.ts` wrapper, the root manifest's `pi.extensions`, the hub's `PACKAGES`, and the `disabled` enum. `scripts/check-packages.mjs` enforces this.
+- Move its README catalogue row to the "Deprecated" section, with the replacement.
+- Add a deprecation banner with migration steps to its README, prefix its `description` with `Deprecated:`, and add a `### Deprecated` changelog entry. Release it once so npm shows the notice.
+- After that release, the user runs `npm deprecate @saifymatteo/<pkg> "<message>"` (needs `npm login`; CI cannot deprecate).
+
+Deprecated: pi-decisions (Pi 1.11 native decision models).
 
 ## Commands
 
@@ -52,7 +63,7 @@ Every package whose JSON config has simple fields exposes them in a `/<command> 
 - Fields: one exported `SETTINGS_FIELDS`-style list per package, with each description adapted from the schema. Set `requiresReload` on fields read only at startup; the save notice then says to `/reload`.
 - Tests: `test/settings-dialogs.test.mjs` drives each standalone dialog with real keys and asserts every simple schema property has a row. Packages with their own runner (pi-x-ide, pi-orchestrator, pi-atelier) carry the same two assertions in their tests. Adding a simple schema property without a row fails those tests.
 
-Current dialogs: `/ide settings`, `/codegraph settings`, `/zvec settings`, `/9router settings`, `/vision settings`, `/session-rename settings`, `/stamp settings`, `/orchestrator settings`, pi-atelier Settings → Advanced…. pi-agent-ask keeps its own list at `/ask settings`. No dialog: pi-decisions and pi-tts (`service-models.json` is a provider list).
+Current dialogs: `/ide settings`, `/codegraph settings`, `/zvec settings`, `/9router settings`, `/vision settings`, `/session-rename settings`, `/stamp settings`, `/orchestrator settings`, pi-atelier Settings → Advanced…. pi-agent-ask keeps its own list at `/ask settings`. No dialog: pi-decisions (deprecated) and pi-tts (`service-models.json` is a provider list).
 
 ## Shared library
 

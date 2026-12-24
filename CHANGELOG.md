@@ -4,6 +4,10 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+### Removed
+
+- pi-decisions is deprecated and the collection no longer loads it. Pi 1.11 declares decision models in `models.json` (`"type": "classifier"`) and calls them through `codemode`. Move classifier entries from `service-models.json` to `models.json`; see the pi-decisions README. A `pi-decisions` entry in `pi-extensions.json` `disabled` is now ignored.
+
 ### Added
 
 - pi-compact-tools: `compact-tools.json` sets the card text, top-level rows and fold rules for each tool by name, so tools from other packages need no release.

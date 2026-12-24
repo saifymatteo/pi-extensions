@@ -4,6 +4,10 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+### Deprecated
+
+- This package is deprecated. Pi 1.11 declares decision models in `models.json` (`"type": "classifier"`) and calls them through `codemode` (`models.classify()`). The README lists the migration steps.
+
 ## [0.3.1] - 2026-12-02
 
 ### Changed

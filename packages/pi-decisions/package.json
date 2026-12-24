@@ -29,7 +29,7 @@
   "engines": {
     "node": ">=24"
   },
-  "description": "Agent-facing classify tool backed by configured OpenAI Decisions endpoints.",
+  "description": "Deprecated: Pi 1.11 declares decision models in models.json. Agent-facing classify tool backed by configured OpenAI Decisions endpoints.",
   "publishConfig": {
     "access": "public"
   },

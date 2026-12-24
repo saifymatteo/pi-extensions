@@ -1,5 +1,18 @@
 # @saifymatteo/pi-decisions
 
+> [!WARNING]
+> **Deprecated.** Pi 1.11 supports decision models natively, so this package gets no new features and the pi-extensions collection no longer loads it. It still works on hosts that have Pi's classifier registry.
+
+## Migrate to Pi's native decision models
+
+1. Move each `type: "classifier"` entry from `<agent-dir>/extensions/service-models.json` into the same provider in `<agent-dir>/models.json`. The fields are the same: `id`, `name`, `type`, `api: "openai-decisions"`, `contextWindow`, `input`. Keep the provider's `baseUrl`; set `apiKey` or keep the key in `auth.json`.
+2. Put the strength hint in `name` (for example `D3 Nano (balanced, everyday checks)`). `models.json` drops `description`.
+3. Remove the classifier entries from `service-models.json`. Keep any `tts` entries there for pi-tts.
+4. Uninstall this package: `pi remove npm:@saifymatteo/pi-decisions`.
+5. Turn on `codemode` (`"defaultTools": ["+codemode"]` in settings). Scripts call `models.getAvailableOfType("classifier")` and `models.classify(model, { state, questions })`. Extensions call `ctx.modelRegistry.classify()`.
+
+What you give up: the direct `classify` tool, and loading images from local file paths (codemode scripts take base64 image blocks). See Pi's `docs/models.md`, sections "Use decision models" and "Declare decision and image models".
+
 ![The classify tool returning a structured triage answer with probabilities](screenshot.png)
 
 *The agent calls `classify` against a configured Decisions endpoint and gets structured answers with per-label probabilities.*
