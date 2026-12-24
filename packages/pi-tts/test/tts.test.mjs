@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,6 +26,15 @@ function setup(t) {
 const registry = (model = {}) => ({ providers: { local: { baseUrl: 'http://localhost:8000/v1', apiKey: '', models: [
   { id: 'voice', type: 'tts', api: 'openai-audio-speech', ...model },
 ] } } });
+
+test('a missing registry is created with pi-tts\'s own schema URL', t => {
+  const { dir } = setup(t);
+  rmSync(join(dir, 'extensions', 'service-models.json'));
+  const { loadServiceConfig } = loadExtension(fileURLToPath(new URL('../src/lib/service-models.ts', import.meta.url)));
+  assert.equal(loadServiceConfig(dir, 'tts'), undefined);
+  const created = JSON.parse(readFileSync(join(dir, 'extensions', 'service-models.json'), 'utf8'));
+  assert.match(created.$schema, /\/packages\/pi-tts\/schemas\/service-models\.schema\.json$/);
+});
 
 test('TTS registry model carries voice/language defaults; empty values are rejected', t => {
   const { dir, save } = setup(t);

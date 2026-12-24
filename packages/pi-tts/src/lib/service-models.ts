@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
-const SCHEMA_URL = 'https://raw.githubusercontent.com/saifymatteo/pi-extensions/main/packages/pi-decisions/schemas/service-models.schema.json'
+const SCHEMA_URL = 'https://raw.githubusercontent.com/saifymatteo/pi-extensions/main/packages/pi-tts/schemas/service-models.schema.json'
 
 export interface ServiceModel {
   id: string

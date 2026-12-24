@@ -4,6 +4,10 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+### Fixed
+
+- A newly created `service-models.json` points `$schema` at pi-tts's own schema instead of the deprecated pi-decisions copy.
+
 ## [0.3.1] - 2026-12-02
 
 ### Changed
