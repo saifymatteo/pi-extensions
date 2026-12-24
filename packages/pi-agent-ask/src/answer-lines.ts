@@ -34,8 +34,8 @@ export function optionLabels(params: unknown): QuestionOptions {
  * Submitted answers as numbered blocks, each followed by its own pictures:
  *   1. <prompt>
  *      ○ <option>  (● when selected)
- *      ❯ <answer> [Image #1]
- *        Note <note>
+ *      ❯ <answer> [Image #1]   (only text no ● row shows: a custom answer or "unanswered")
+ *        Note <note>           (labelled with its option unless it is the one chosen)
  *      ▸  Image #1 · W×H · click to view
  */
 export function answerBlocks(
@@ -87,23 +87,31 @@ function questionLines(
 	const answered = !!response && isResultAnswerCommitted(response);
 	const model = toReviewQuestionModel(question.prompt, answered ? response : undefined, numbers);
 	const chosen = new Set(response?.labels ?? []);
-	for (const label of options[question.id] ?? []) {
+	const listed = new Set(options[question.id] ?? []);
+	for (const label of listed) {
 		const selected = chosen.has(label);
 		const color = selected ? "success" : "dim";
 		pushWrappedText(lines, label, width, theme, color, `   ${theme.fg(color, selected ? "●" : "○")} `, "     ");
 	}
 
-	const answer = answered
-		? [...(model.selections ?? []).map((selection) => selection.label), model.answerText].filter(Boolean).join(", ")
-		: "";
+	// A ● row already shows a chosen option; ❯ carries only what no row shows.
+	const marked = answered && [...chosen].some((label) => listed.has(label));
+	const unlisted = model.selections
+		? model.selections.map((selection) => selection.label).filter((label) => !listed.has(label)).join(", ")
+		: model.answerText;
+	const answer = answered && !(model.answerText && listed.has(model.answerText)) ? unlisted ?? "" : "";
 	if (answer) {
 		pushWrappedText(lines, answer, width, theme, "success", `   ${theme.fg("accent", "❯")} `, "     ");
-	} else {
+	} else if (!marked) {
 		lines.push(truncateToWidth(`   ${theme.fg("accent", "❯")} ${theme.fg("dim", "unanswered")}`, width));
 	}
 
+	// A note on the one chosen option needs no label: its ● row is the only one.
+	const onlyChoice = chosen.size === 1 && marked;
 	const notes = [
-		...(model.selections ?? []).flatMap((selection) => (selection.note ? [{ label: selection.label, note: selection.note }] : [])),
+		...(model.selections ?? []).flatMap((selection) => (selection.note
+			? [{ label: onlyChoice && listed.has(selection.label) ? undefined : selection.label, note: selection.note }]
+			: [])),
 		...(model.extraOptionNotes ?? []),
 	];
 	for (const { label, note } of notes) pushSavedNote({ lines, note, width, theme, indent: "     ", label });

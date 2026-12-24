@@ -14,6 +14,7 @@ Release notes are recorded from 0.1.3 onward.
 
 ### Changed
 
+- pi-agent-ask: answer cards show a chosen option once, on its `●` row; `❯` carries only a custom answer or "unanswered".
 - pi-cell-actions and pi-compact-tools: group copy on tool cards uses versioned `pi.events` channels instead of `globalThis` slots; update both packages together.
 - pi-compact-tools: built-in entries cover only the host's tools. To keep `present`, `ask_user` and `wait_for_answers` as top-level rows, paste the snippets from the pi-present and pi-agent-ask READMEs into `compact-tools.json`.
 

@@ -80,7 +80,7 @@ test("background card shows question-answer pairs without internal identifiers",
 	assert(text.includes("1. Where should the test run?"));
 	assert(text.includes("● Agent browser"));
 	assert(text.includes("○ Local test"));
-	assert(text.includes("❯ Agent browser"));
+	assert(!text.includes("❯ Agent browser"), "the ● row already shows a chosen option");
 	assert(text.includes("2. How many rows should we show?"));
 	assert(text.includes("❯ 800, adjustable"));
 	assert(!text.includes("Answer:"));
@@ -129,9 +129,10 @@ test("review style keeps multi-select option notes and unanswered question notes
 		},
 	};
 	const text = rendered(multiple).join("\n");
-	assert(text.includes("❯ Agent browser, Local test"));
+	assert(!text.includes("❯ Agent browser"), "every choice has its ● row");
+	assert(text.includes("● Agent browser"));
 	assert(text.includes("● Local test"));
-	assert(text.includes("Use the browser page"));
+	assert(text.includes("Agent browser Note: Use the browser page"), "several choices: a note names its option");
 	const noteOnly = {
 		...answer,
 		result: {
@@ -179,7 +180,7 @@ test("wait_for_answers shows the same answer card as the async message", () => {
 	const result = { content: [{ type: "text", text: "raw" }], details: { status: "complete", requestIds: [answer.requestId], results: [answer] } };
 	const text = tool.renderResult(result, {}, theme).render(80).join("\n");
 	assert(text.includes("✓ Answers received · Browser test"));
-	assert(text.includes("❯ Agent browser"));
+	assert(text.includes("● Agent browser"));
 	assert(!text.includes("raw"));
 });
 
@@ -244,4 +245,20 @@ test("image numbers run top to bottom: option notes before the question note", (
 	const at = (text: string) => lines.findIndex((line) => line.includes(text));
 	assert(at("[Image #1]") < at("[Image #2]"));
 	assert(at("Image #1 · ") < at("Image #2 · "));
+});
+
+test("a note on the one chosen option drops the repeated label", () => {
+	assert(answer.result);
+	const noted: QueuedAnswer = {
+		...answer,
+		result: {
+			...answer.result,
+			answers: { source: { ...answer.result.answers.source, note: undefined, optionNotes: { browser: "Use the browser page" } } },
+		},
+	};
+	const lines = rendered(noted);
+	const note = lines.find((line) => line.includes("Use the browser page"));
+	assert(note, lines.join("\n"));
+	assert(!note.includes("Agent browser"), note);
+	assert(note.includes("Note:"), note);
 });
