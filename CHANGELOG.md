@@ -4,6 +4,8 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+## [0.1.47] - 2026-12-25
+
 ### Fixed
 
 - pi-agent-ask: preview panes keep the spaces and indent of preview text, so ASCII diagrams stay aligned.
