@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DEFAULT_ASK_CONFIG } from "../src/config/defaults.ts";
+import { createInitialState } from "../src/state/create.ts";
 import {
 	renderEditorBlock,
 	renderFooterText,
+	renderPreviewPaneContent,
 } from "../src/ui/render-helpers.ts";
 
 const ABC_PATTERN = /abc/;
@@ -102,4 +104,22 @@ test("editing footers use configured key labels", () => {
 		renderFooterText(config, "note"),
 		" Ctrl+K save · Q close · ? settings"
 	);
+});
+
+test("preview pane keeps the spaces and first-line indent of preformatted text", () => {
+	const state = createInitialState({
+		questions: [
+			{
+				id: "layout",
+				type: "preview",
+				prompt: "Pick a layout",
+				options: [{ value: "a", label: "A", preview: "\n  x    y\nz  \n" }],
+			},
+		],
+	});
+	const option = state.questions[0].options[0];
+	assert.equal(option.preview, "  x    y\nz");
+
+	const lines = renderPreviewPaneContent(option, mockTheme() as never, 40);
+	assert.ok(lines.some((line) => line.includes("<text>  x    y</text>")));
 });

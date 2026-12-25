@@ -109,7 +109,8 @@ function normalizeOption(option: AskOption): AskOption {
 		value: option.value.trim(),
 		label: option.label.trim(),
 		description: option.description?.trim() || undefined,
-		preview: option.preview?.trim() || undefined,
+		// Keep the first line's indent: drop only leading blank lines and trailing whitespace.
+		preview: option.preview?.replace(/^\s*\n/, "").trimEnd() || undefined,
 		...(option.previewFile?.trim()
 			? { previewFile: option.previewFile.trim() }
 			: {}),

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `type: "preview"` panes keep preview text as written: runs of spaces and the first line's indent survive, so ASCII diagrams stay aligned. Lines wider than the pane break at the pane edge instead of at word boundaries.
+
 ## [2.1.1] - 2026-12-24
 
 ### Changed

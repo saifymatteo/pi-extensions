@@ -14,6 +14,13 @@ export function wrapText(text: string, width: number): string[] {
 	return lines.length > 0 ? lines : [""];
 }
 
+// Preformatted text (diagrams, code): break each line at width and keep every space.
+export function hardWrapText(text: string, width: number): string[] {
+	return text
+		.split("\n")
+		.flatMap((line) => (line ? breakLongWord(line, width) : [""]));
+}
+
 function wrapParagraphWithIndentation(
 	paragraph: string,
 	width: number

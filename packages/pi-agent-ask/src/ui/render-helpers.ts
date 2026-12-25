@@ -8,7 +8,7 @@ import {
 import { NO_PREVIEW_TEXT } from "../constants/text.ts";
 import { UI_DIMENSIONS, UI_TEXT } from "../constants/ui.ts";
 import { clamp } from "../math.ts";
-import { wrapText } from "../text.ts";
+import { hardWrapText, wrapText } from "../text.ts";
 import {
 	getPreviewPage,
 	type PreviewPagination,
@@ -241,7 +241,7 @@ function renderPersistentBackground(
 }
 
 export function renderBox(
-	content: Array<{ text: string; color: ThemeColor }>,
+	content: Array<{ text: string; color: ThemeColor; preformatted?: boolean }>,
 	width: number,
 	theme: Theme
 ): string[] {
@@ -251,7 +251,8 @@ export function renderBox(
 	const bottom = theme.fg("accent", `└${"─".repeat(innerWidth)}┘`);
 	const lines = [top];
 	for (const item of content) {
-		for (const rawLine of wrapText(item.text, innerWidth)) {
+		const wrap = item.preformatted ? hardWrapText : wrapText;
+		for (const rawLine of wrap(item.text, innerWidth)) {
 			const line = theme.fg(item.color, rawLine);
 			const padding = " ".repeat(Math.max(0, innerWidth - visibleWidth(line)));
 			lines.push(
@@ -317,7 +318,11 @@ function renderFullPreviewPane(
 		return renderBox([{ text: NO_PREVIEW_TEXT, color: "dim" }], width, theme);
 	}
 
-	const content: Array<{ text: string; color: ThemeColor }> = [
+	const content: Array<{
+		text: string;
+		color: ThemeColor;
+		preformatted?: boolean;
+	}> = [
 		{ text: selectedOption.label, color: "accent" },
 	];
 	if (selectedOption.description) {
@@ -331,6 +336,7 @@ function renderFullPreviewPane(
 		content.push({
 			text: previewLine,
 			color: selectedOption.preview ? "text" : "dim",
+			preformatted: true,
 		});
 	}
 	return renderBox(content, width, theme);
