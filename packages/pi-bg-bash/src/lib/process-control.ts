@@ -12,6 +12,9 @@ export interface ProcessIdentity {
 
 interface ProcessRow extends ProcessIdentity {
 	ppid: number;
+	/** Unix only: process group and session. */
+	pgid?: number;
+	sess?: string;
 	dead?: boolean;
 }
 
@@ -63,12 +66,12 @@ async function processTable(signal?: AbortSignal): Promise<Map<number, ProcessRo
 		if (!Array.isArray(parsed)) throw new Error("Invalid CIM process table");
 		rows = parsed;
 	} else {
-		const output = await run("ps", ["-A", "-o", "pid=", "-o", "ppid=", "-o", "lstart=", "-o", "stat="], signal);
+		const output = await run("ps", ["-A", "-o", "pid=", "-o", "ppid=", "-o", "pgid=", "-o", "sess=", "-o", "lstart=", "-o", "stat="], signal);
 		rows = output.split(/\r?\n/).filter(line => line.trim()).map(line => {
-			const match = /^\s*(\d+)\s+(\d+)\s+([A-Za-z]{3}\s+[A-Za-z]{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\s+\d{4})\s+(\S+)\s*$/.exec(line);
+			const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+([A-Za-z]{3}\s+[A-Za-z]{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\s+\d{4})\s+(\S+)\s*$/.exec(line);
 			if (!match) throw new Error("Invalid ps process table row");
-			return { pid: Number(match[1]), ppid: Number(match[2]), started: match[3].replace(/\s+/g, " ") + " UTC",
-				dead: /^[ZX]/.test(match[4]) };
+			return { pid: Number(match[1]), ppid: Number(match[2]), pgid: Number(match[3]), sess: match[4],
+				started: match[5].replace(/\s+/g, " ") + " UTC", dead: /^[ZX]/.test(match[6]) };
 		});
 	}
 	const table = new Map<number, ProcessRow>();
@@ -110,6 +113,27 @@ function descendants(table: Map<number, ProcessRow>, roots: ProcessIdentity[]): 
 	return [...found.values()];
 }
 
+/**
+ * Live members of the job's own process group. `set -m` makes the job a group leader, and
+ * orphans keep the group after their parent exits. The OS does not reuse a PID while a group
+ * with that ID exists, so a different process at the leader's PID means the group is not ours.
+ * Children that call setsid leave the group on purpose and are not adopted.
+ */
+function groupMembers(table: Map<number, ProcessRow>, leader: ProcessRow): ProcessRow[] {
+	if (leader.pgid !== leader.pid) return [];
+	const current = table.get(leader.pid);
+	if (current && current.started !== leader.started) return [];
+	return [...table.values()].filter(row => !row.dead && row.pgid === leader.pid && row.sess === leader.sess &&
+		Date.parse(row.started) >= Date.parse(leader.started));
+}
+
+/** Everything alive that belongs to the job: tracked processes, its group, and their descendants. */
+function ownedProcesses(table: Map<number, ProcessRow>, identity: ProcessIdentity, targets: Map<number, ProcessRow>): ProcessRow[] {
+	const leader = targets.get(identity.pid) ?? matching(table, identity);
+	const members = leader ? groupMembers(table, leader) : [];
+	return descendants(table, [identity, ...targets.values(), ...members]);
+}
+
 /** An exited/reused parent cannot authenticate newly observed children. Do not adopt them. */
 function uncertainChildren(table: Map<number, ProcessRow>, targets: Map<number, ProcessRow>): boolean {
 	return [...table.values()].some(row => {
@@ -129,14 +153,29 @@ export function hasTrackedDescendants(identity: ProcessIdentity): boolean {
 export async function captureProcess(pid: number, signal?: AbortSignal): Promise<ProcessIdentity> {
 	validatePid(pid);
 	const table = await processTable(signal);
-	const row = table.get(pid);
-	if (!row || row.dead) throw new Error(`Process ${pid} is gone`);
+	let row = table.get(pid);
+	if (!row || row.dead) {
+		// `server &` can end the job before this first scan. Its orphans still carry the job's group.
+		const orphan = [...table.values()].find(member => member.pgid === pid && !member.dead);
+		if (!orphan) throw new Error(`Process ${pid} is gone`);
+		row ??= { ...orphan, pid, ppid: 0, dead: true };
+	}
 	validateIdentity(row);
 	const identity = { pid: row.pid, started: row.started };
 	// Remember already-owned descendants at launch, not only at the first stop.
 	// A launcher exiting later must not make these children undiscoverable.
-	pendingTrees.set(identity, new Map(descendants(table, [identity]).map(child => [child.pid, child])));
+	const targets = new Map([[row.pid, row]]);
+	for (const child of ownedProcesses(table, identity, targets)) targets.set(child.pid, child);
+	pendingTrees.set(identity, targets);
 	return identity;
+}
+
+/** After the command ends, record orphans started since the launch capture, so they can still be stopped. */
+export async function trackLeftovers(identity: ProcessIdentity, signal?: AbortSignal): Promise<void> {
+	const targets = pendingTrees.get(identity);
+	if (WINDOWS || !targets) return;
+	const table = await processTable(signal);
+	for (const child of ownedProcesses(table, identity, targets)) targets.set(child.pid, child);
 }
 
 function windowsKillScript(identity: ProcessIdentity): string {
@@ -181,10 +220,11 @@ async function signalAll(targets: ProcessIdentity[], mode: StopMode): Promise<vo
  * 'gone' means the root was already absent/reused before
  * any action; 'stopped' means all tracked identities are gone; 'stuck' means a
  * survivor or newly observed descendant remains. Enumeration/permission errors
- * reject, never masquerade as absence. No names, ports, groups, or PID 0 used.
+ * reject, never masquerade as absence. No names, ports, or PID 0 used;
+ * the job's group only finds candidates, and each PID is verified before its signal.
  *
- * This is best-effort process control, not containment: children that fork and
- * reparent between snapshots cannot be recovered safely. Unix ps birth times
+ * This is best-effort process control, not containment: children that leave
+ * the group (setsid) and reparent between snapshots cannot be recovered safely. Unix ps birth times
  * have one-second precision, and portable PID signaling has an unavoidable
  * check/signal race. Stronger guarantees require OS job objects/pidfds.
  */
@@ -195,7 +235,7 @@ export async function stopProcessTree(identity: ProcessIdentity, mode: StopMode 
 	const previous = pendingTrees.get(identity);
 	if (!matching(table, identity) && !previous) return "gone";
 	const targets = previous ?? new Map<number, ProcessRow>();
-	for (const row of descendants(table, [identity, ...targets.values()])) targets.set(row.pid, row);
+	for (const row of ownedProcesses(table, identity, targets)) targets.set(row.pid, row);
 	// Validate the entire snapshot before taking any destructive action.
 	for (const target of targets.values()) validateIdentity(target);
 	pendingTrees.set(identity, targets);
@@ -213,7 +253,7 @@ export async function stopProcessTree(identity: ProcessIdentity, mode: StopMode 
 	await new Promise(resolve => setTimeout(resolve, mode === "graceful" ? GRACE_MS : 100));
 	table = await processTable();
 	const uncertain = uncertainChildren(table, targets);
-	const survivors = descendants(table, [...targets.values()]);
+	const survivors = ownedProcesses(table, identity, targets);
 	for (const child of survivors) targets.set(child.pid, child);
 	if (uncertain || survivors.length) return "stuck";
 	pendingTrees.delete(identity);

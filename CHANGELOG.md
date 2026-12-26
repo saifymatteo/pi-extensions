@@ -4,6 +4,10 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+### Fixed
+
+- pi-bg-bash: Stop and Force kill on Linux and macOS also stop children that lost their parent process, such as a server left behind by `server &`.
+
 ## [0.1.47] - 2026-12-25
 
 ### Fixed

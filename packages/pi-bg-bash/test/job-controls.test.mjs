@@ -7,7 +7,7 @@ import { loadExtension } from '../../../test/load-extension.mjs';
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
 
 function setup({ stop = async () => 'stopped', capture = async pid => ({ pid, started: 'fixture' }), windows = false,
-  launchText = '__PI_BG_PID:501 __PI_BG_WINPID:601', hasChildren = () => false } = {}) {
+  launchText = '__PI_BG_PID:501 __PI_BG_WINPID:601', hasChildren = () => false, track = async () => {} } = {}) {
   const tools = new Map(), commands = new Map(), hooks = new Map(), events = new Map();
   const files = new Map(), intervals = new Set(), messages = [], statuses = [], calls = [], stopped = [];
   let controls, panelSignal;
@@ -21,7 +21,7 @@ function setup({ stop = async () => 'stopped', capture = async pid => ({ pid, st
       if (files.has(path)) return files.get(path);
       throw Object.assign(new Error('missing'), { code: 'ENOENT' });
     }, writeFileSync: (path, content) => files.set(path, content) },
-    './lib/process-control': { captureProcess: capture, hasTrackedDescendants: hasChildren,
+    './lib/process-control': { captureProcess: capture, hasTrackedDescendants: hasChildren, trackLeftovers: track,
       stopProcessTree: async (identity, mode) => { stopped.push({ identity, mode }); return stop(identity, mode); } },
     './lib/output': { readTail: path => files.get(path) ?? '', oneLine: text => text.replace(/\s+/g, ' ') },
     './lib/panel': { showJobPanel: async (_ctx, api, signal) => { controls = api; panelSignal = signal; } },
@@ -98,6 +98,23 @@ test('Unix background jobs enable job control instead of inheriting ignored SIGI
   await s.start();
   await s.launch();
   assert.match(s.calls[0].command, /^set -m;/);
+  await s.shutdown();
+});
+
+test('a finished job can still stop children found by the scan at completion', async () => {
+  const scan = deferred();
+  let found = false;
+  const s = setup({ hasChildren: () => found, track: async () => { await scan.promise; found = true; } });
+  await s.start();
+  const job = await s.launch();
+  await new Promise(resolve => setImmediate(resolve)); // launch capture settles
+  s.files.set(job.statusPath, '0');
+  for (const timer of s.intervals) timer.callback();
+  // Kill while the scan still runs: it must wait for the scan, not answer "already finished".
+  const kill = s.tools.get('bash').execute('kill', { job: job.id + ':kill' }, undefined, undefined, s.ctx);
+  scan.resolve();
+  assert.match((await kill).content[0].text, /tracked process tree is gone; its command result is unchanged/);
+  assert.equal(s.stopped.length, 1);
   await s.shutdown();
 });
 

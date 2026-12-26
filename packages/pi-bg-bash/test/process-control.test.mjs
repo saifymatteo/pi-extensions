@@ -63,7 +63,7 @@ function fixture({ windows = false, onRead, onSignal, onWait, output, commandErr
           reads++;
           onRead?.({ reads, rows });
           const text = output ?? (windows ? JSON.stringify([...rows.values()]) : [...rows.values()].map(row =>
-            `${row.pid} ${row.ppid} ${row.started.replace(/ UTC$/, '')} ${row.dead ? 'Z' : 'S'}`).join('\n'));
+            `${row.pid} ${row.ppid} ${row.pgid ?? 0} ${row.sess ?? 0} ${row.started.replace(/ UTC$/, '')} ${row.dead ? 'Z' : 'S'}`).join('\n'));
           callback(null, text, '');
         } catch (error) { callback(error, '', ''); }
       },
@@ -117,7 +117,7 @@ for (const windows of [false, true]) {
       assert.ok(scripts.some(script => script.includes('$p.Kill()') && script.includes('$p.Handle')));
       assert.ok(scripts.every(script => !/CloseMainWindow|taskkill|Stop-Process|\/T|node\.exe/.test(script)));
     } else {
-      assert.deepEqual(Array.from(f.calls[0].args), ['-A', '-o', 'pid=', '-o', 'ppid=', '-o', 'lstart=', '-o', 'stat=']);
+      assert.deepEqual(Array.from(f.calls[0].args), ['-A', '-o', 'pid=', '-o', 'ppid=', '-o', 'pgid=', '-o', 'sess=', '-o', 'lstart=', '-o', 'stat=']);
       assert.equal(f.calls[0].command, 'ps');
     }
   });
@@ -269,6 +269,64 @@ test('Unix: zombies are gone; malformed inventory fails closed', async () => {
   await assert.rejects(f.captureProcess(100), /gone/);
   const malformed = fixture({ output: '100 1 invalid birth' });
   await assert.rejects(malformed.stopProcessTree(malformed.identity), /Invalid ps/);
+});
+
+// The job (100) leads its own group; 103 is an orphan whose parent exited between scans.
+const orphan = { pid: 103, ppid: 1, pgid: 100, sess: 7, started: later };
+function groupFixture() {
+  const f = fixture();
+  for (const pid of [101, 102]) f.rows.delete(pid);
+  Object.assign(f.rows.get(100), { pgid: 100, sess: 7 });
+  return f;
+}
+
+test('Unix: stops an orphan in the job group while the job still runs', async () => {
+  const f = groupFixture();
+  const identity = await f.captureProcess(100);
+  f.rows.set(103, { ...orphan });
+  assert.equal(await f.stopProcessTree(identity), 'stopped');
+  assert.deepEqual(f.signals.map(([pid]) => pid).sort(), [100, 103]);
+});
+
+test('Unix: tracks an orphan that outlives the command', async () => {
+  const f = groupFixture();
+  const identity = await f.captureProcess(100);
+  assert.equal(f.hasTrackedDescendants(identity), false);
+  f.rows.delete(100);
+  f.rows.set(103, { ...orphan });
+  await f.trackLeftovers(identity);
+  assert.equal(f.hasTrackedDescendants(identity), true);
+  assert.equal(await f.stopProcessTree(identity), 'stopped');
+  assert.deepEqual(f.signals, [[103, 'SIGKILL']]);
+});
+
+test('Unix: captures the group when the command ended before the first scan', async () => {
+  const f = groupFixture();
+  f.rows.delete(100);
+  f.rows.set(103, { ...orphan });
+  const identity = await f.captureProcess(100);
+  assert.equal(f.hasTrackedDescendants(identity), true);
+  assert.equal(await f.stopProcessTree(identity), 'stopped');
+  assert.deepEqual(f.signals, [[103, 'SIGKILL']]);
+});
+
+test('Unix: never adopts a reused group, another session, or a shared group', async () => {
+  const reused = groupFixture();
+  const reusedIdentity = await reused.captureProcess(100);
+  Object.assign(reused.rows.get(100), { started: later });
+  reused.rows.set(103, { ...orphan });
+  const otherSession = groupFixture();
+  const otherIdentity = await otherSession.captureProcess(100);
+  otherSession.rows.delete(100);
+  otherSession.rows.set(103, { ...orphan, sess: 8 });
+  const shared = groupFixture();
+  shared.rows.get(100).pgid = 50;
+  const sharedIdentity = await shared.captureProcess(100);
+  shared.rows.set(103, { ...orphan, pgid: 50 });
+  await reused.stopProcessTree(reusedIdentity);
+  await otherSession.stopProcessTree(otherIdentity);
+  await shared.stopProcessTree(sharedIdentity);
+  for (const f of [reused, otherSession, shared]) assert.ok(!f.signals.some(([pid]) => pid === 103));
 });
 
 test('Windows: stale ParentProcessId cannot attach an older process to a reused root PID', async () => {

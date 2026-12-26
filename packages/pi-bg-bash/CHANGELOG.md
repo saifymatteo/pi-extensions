@@ -4,6 +4,10 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+### Fixed
+
+- Stop and Force kill on Linux and macOS now find children that started after launch and lost their parent. Before, a job could report "stopped" while such a child kept running. This includes servers left behind by a finished `server &` command. A child that detaches with `setsid` can still escape.
+
 ## [0.1.8] - 2026-12-24
 
 ### Changed

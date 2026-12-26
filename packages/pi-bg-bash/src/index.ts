@@ -69,7 +69,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { Type } from "typebox";
 import { Box, Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import { captureProcess, hasTrackedDescendants, stopProcessTree, type ProcessIdentity, type StopMode } from "./lib/process-control";
+import { captureProcess, hasTrackedDescendants, stopProcessTree, trackLeftovers, type ProcessIdentity, type StopMode } from "./lib/process-control";
 import { readTail } from "./lib/output";
 import { windowsBashLaunchScript, windowsConsoleInputPrelude } from "./lib/windows-console";
 import { showJobPanel, type JobView } from "./lib/panel";
@@ -416,7 +416,21 @@ function refreshCompletion(job: BgJob): void {
 		// A status file can be visible before its writer writes the exit code.
 		if (!exit) return;
 	}
+	const epoch = sessionEpoch.signal;
+	discoverProcesses(job, Promise.resolve(job.identityReady)
+		.then(() => job.identity && trackLeftovers(job.identity, epoch))
+		.catch(() => { /* Best effort: a later stop scans again for processes already tracked. */ }));
 	finishJob(job, unknownExit ? "unknown - the process died before writing its status file" : exit);
+}
+
+/** Mark process discovery as running, so stop requests wait for it and history keeps the job. */
+function discoverProcesses(job: BgJob, work: Promise<unknown>): void {
+	const pending: Promise<void> = work.then(() => {
+		if (job.identityReady !== pending) return; // a later scan replaced this one
+		job.identityReady = undefined;
+		if (currentJob(job)) { trimHistory(); updateJobStatus(); }
+	});
+	job.identityReady = pending;
 }
 
 function finishJob(job: BgJob, exitLabel: string): void {
@@ -722,13 +736,9 @@ function registerBgTool(pi: ExtensionAPI, toolName: "bash" | "powershell", built
 				}
 				const osPid = process.platform === "win32" ? job.winPid : job.pid;
 				// Identity discovery must not turn a detached launch back into blocking work.
-				job.identityReady = (osPid == null ? Promise.reject(new Error("The shell did not return a real OS PID")) :
+				discoverProcesses(job, (osPid == null ? Promise.reject(new Error("The shell did not return a real OS PID")) :
 					captureProcess(osPid, epoch)).then(identity => { job.identity = identity; })
-					.catch(error => { job.stopUnavailable = `Cannot verify this job's process identity: ${String(error)}`; })
-					.finally(() => {
-						job.identityReady = undefined;
-						if (currentJob(job)) { trimHistory(); updateJobStatus(); }
-					});
+					.catch(error => { job.stopUnavailable = `Cannot verify this job's process identity: ${String(error)}`; }));
 				jobs.set(id, job);
 				if (!epoch.aborted && currentJob(job)) startWatcher(pi, job);
 				updateJobStatus();
