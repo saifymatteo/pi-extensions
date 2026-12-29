@@ -4,6 +4,10 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+### Changed
+
+- pi-wait: a steering message ends a running `wait`, so the agent reads it at once. The jobs continue and their results still arrive.
+
 ### Fixed
 
 - pi-bg-bash: Stop and Force kill on Linux and macOS also stop children that lost their parent process, such as a server left behind by `server &`.

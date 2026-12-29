@@ -4,6 +4,10 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+### Changed
+
+- A steering message ends a running `wait`, so the agent reads it at once. The jobs continue and their results still arrive.
+
 ## [0.1.5] - 2026-12-02
 
 ### Changed

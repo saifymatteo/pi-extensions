@@ -2,12 +2,21 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { ASYNC_WORK_PROVIDERS, type Lease, type Provider, type ProviderDiscovery, type WorkSource } from "./lib/async-work";
 
+const STEER_POLL_MS = 100;
+
 export default function (pi: ExtensionAPI) {
 	let sequence = 0;
+	// Pi delivers a steer only after the running tools return, so wait must return early for it.
+	let undeliveredSteers = 0;
+	pi.on("agent_start", () => { undeliveredSteers = 0; });
+	pi.on("input", (event) => { if (event.streamingBehavior === "steer") undeliveredSteers++; });
+	pi.on("message_start", (event) => {
+		if (event.message.role === "user" && undeliveredSteers > 0) undeliveredSteers--;
+	});
 	pi.registerTool({
 		name: "wait",
 		label: "Wait",
-		description: "Join explicit background jobs (shell:1, agent:2). Returns all results together. Timeout releases delivery ownership without stopping jobs; Escape/parent abort retains fleet cancellation. Already consumed or externally submitted results cannot be joined.",
+		description: "Join explicit background jobs (shell:1, agent:2). Returns all results together. Timeout or a user steering message releases delivery ownership without stopping jobs; Escape/parent abort retains fleet cancellation. Already consumed or externally submitted results cannot be joined.",
 		parameters: Type.Object({
 			jobs: Type.Array(Type.String({ pattern: "^(shell|agent):[1-9][0-9]*$" }), { minItems: 1, maxItems: 64, uniqueItems: true }),
 			timeoutMs: Type.Optional(Type.Integer({ minimum: 1, maximum: 1800000, default: 300000 })),
@@ -38,6 +47,7 @@ export default function (pi: ExtensionAPI) {
 			pi.events.emit(ASYNC_WORK_PROVIDERS, discovery);
 			const leases: Lease[] = [];
 			let timer: ReturnType<typeof setTimeout> | undefined;
+			let steerPoll: ReturnType<typeof setInterval> | undefined;
 			let onAbort: (() => void) | undefined;
 			const cancelled = "wait cancelled; delivery claims released (parent abort may cancel agents)";
 			const checkActive = () => {
@@ -60,8 +70,21 @@ export default function (pi: ExtensionAPI) {
 					if (signal?.aborted) onAbort();
 					timer = setTimeout(() => reject(new Error(`wait timed out after ${timeoutMs}ms; jobs continue running`)), timeoutMs);
 				});
-				const batches = await Promise.race([Promise.all(leases.map((lease) => lease.result)), interrupted]);
+				const steered = new Promise<"steered">((resolve) => {
+					// The input event fires before Pi queues the message. Returning before it is queued
+					// would give the model a turn without the steer.
+					steerPoll = setInterval(() => {
+						if (undeliveredSteers > 0 && ctx.hasPendingMessages()) resolve("steered");
+					}, STEER_POLL_MS);
+				});
+				const batches = await Promise.race([Promise.all(leases.map((lease) => lease.result)), interrupted, steered]);
 				checkActive();
+				if (batches === "steered") {
+					return {
+						content: [{ type: "text", text: `wait ended early for a user message. These jobs were not joined and are not cancelled: ${jobs.join(", ")}. Their results arrive automatically. Handle the user message first, then wait again only if still blocked.` }],
+						details: { results: [], interruptedBy: "steer" },
+					};
+				}
 				const all = batches.flat();
 				// Validate producer output before consuming any lease.
 				const results = jobs.map((ref) => {
@@ -80,6 +103,7 @@ export default function (pi: ExtensionAPI) {
 				return response;
 			} finally {
 				if (timer !== undefined) clearTimeout(timer);
+				if (steerPoll !== undefined) clearInterval(steerPoll);
 				if (onAbort) signal?.removeEventListener("abort", onAbort);
 				for (const lease of leases) lease.release();
 			}

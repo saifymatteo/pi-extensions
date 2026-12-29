@@ -6,7 +6,7 @@
 
 ## Purpose and registrations
 
-Registers the `wait` tool, joining 1..64 unique explicit `shell:<id>` / `agent:<id>` jobs. Returns results in requested order. Timeout releases claims without stopping work; abort/session changes invalidate the join. No commands or configuration files; no external CLI/model service.
+Registers the `wait` tool, joining 1..64 unique explicit `shell:<id>` / `agent:<id>` jobs. Returns results in requested order. Timeout releases claims without stopping work; a steering message typed during a wait does the same, so the agent reads it at once instead of after the jobs finish. A follow-up message does not end the wait; abort/session changes invalidate the join. No commands or configuration files; no external CLI/model service.
 
 ## Cooperative delivery contract
 
