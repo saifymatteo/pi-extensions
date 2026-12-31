@@ -4,6 +4,10 @@ Release notes are recorded from 1.21.0 onward. Earlier fork history: [saifymatte
 
 ## [Unreleased]
 
+### Fixed
+
+- Security: requires `ws` 8.23.4 or later, past its published advisories.
+
 ## [1.25.3] - 2026-12-09
 
 ### Fixed

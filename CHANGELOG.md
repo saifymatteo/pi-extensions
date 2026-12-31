@@ -4,6 +4,10 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+### Fixed
+
+- Security: pi-x-ide requires `ws` 8.23.4 or later, past its published advisories.
+
 ## [0.1.48] - 2026-12-31
 
 ### Changed
