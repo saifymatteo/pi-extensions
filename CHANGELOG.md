@@ -4,6 +4,10 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+### Changed
+
+- pi-bg-bash: Force kill on Linux and macOS also ends children that detached with `setsid`, including shared daemons that the job started. Stop leaves them running and names them.
+
 ### Fixed
 
 - Security: pi-x-ide requires `ws` 8.23.4 or later, past its published advisories.

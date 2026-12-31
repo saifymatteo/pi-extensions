@@ -46,6 +46,27 @@ test('native stop retires a disposable parent and child process', {
   }
 });
 
+test('native force kill ends a child that detached with setsid; graceful stop only names it', {
+  skip: process.env.PI_BG_NATIVE_TEST !== '1' || process.platform === 'win32', timeout: 60_000,
+}, async () => {
+  const api = loadExtension(fileURLToPath(new URL('../src/lib/process-control.ts', import.meta.url)));
+  const marker = crypto.randomUUID();
+  // Node's detached option calls setsid. The launcher exits, so the child loses its parent too.
+  const root = spawn(process.execPath, ['-e', `
+    const child = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { detached: true, stdio: 'ignore' });
+    child.once('spawn', () => { console.log(child.pid); process.exit(); });
+  `], { env: { ...process.env, [api.JOB_MARKER]: marker }, stdio: ['ignore', 'pipe', 'inherit'] });
+  const exited = once(root, 'exit');
+  const childPid = Number((await once(root.stdout, 'data'))[0]);
+  await exited;
+  const identity = await api.captureProcess(root.pid, undefined, marker);
+  assert.equal(await api.stopProcessTree(identity, 'graceful'), 'gone');
+  assert.equal(await api.describeDetached(identity), `${childPid} (node)`);
+  process.kill(childPid, 0); // still alive
+  assert.equal(await api.stopProcessTree(identity, 'force'), 'stopped');
+  await assert.rejects(api.captureProcess(childPid), /gone/);
+});
+
 for (const name of process.platform === 'win32' ? ['bash', 'powershell'] : ['bash']) {
 test(`native ${name} console supports graceful Ctrl+C and separate force kill through job controls`, {
   skip: process.env.PI_BG_NATIVE_TEST !== '1', timeout: 240_000,

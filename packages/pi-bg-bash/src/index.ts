@@ -69,7 +69,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { Type } from "typebox";
 import { Box, Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import { captureProcess, hasTrackedDescendants, stopProcessTree, trackLeftovers, type ProcessIdentity, type StopMode } from "./lib/process-control";
+import { captureProcess, describeDetached, hasTrackedDescendants, JOB_MARKER, stopProcessTree, trackLeftovers, type ProcessIdentity, type StopMode } from "./lib/process-control";
 import { readTail } from "./lib/output";
 import { windowsBashLaunchScript, windowsConsoleInputPrelude } from "./lib/windows-console";
 import { showJobPanel, type JobView } from "./lib/panel";
@@ -88,6 +88,7 @@ interface BgJob {
 	scriptPath?: string; // Windows shell script
 	pid: number | null;
 	winPid?: number | null; // native OS PID (Windows Start-Process; Unix launch marker)
+	marker?: string; // Unix only: this job's JOB_MARKER value
 	identity?: ProcessIdentity;
 	identityReady?: Promise<void>;
 	stopUnavailable?: string;
@@ -163,7 +164,7 @@ const bgSchema = Type.Object({
 	job: Type.Optional(
 		Type.String({
 			description:
-				`Background job id returned by a previous background:true call. "7" = status + last 40 output lines, "7:out" = last 80 output lines, "7:stop" = graceful Ctrl+C (no automatic escalation), "7:kill" = force kill the tracked process tree without grace (no-op if completed). The latest ${MAX_COMPLETED_JOBS} completed jobs remain queryable until shutdown. When set, command is ignored.`,
+				`Background job id returned by a previous background:true call. "7" = status + last 40 output lines, "7:out" = last 80 output lines, "7:stop" = graceful Ctrl+C (no automatic escalation), "7:kill" = force kill the tracked process tree and detached children without grace (no-op if completed with no children left). The latest ${MAX_COMPLETED_JOBS} completed jobs remain queryable until shutdown. When set, command is ignored.`,
 		}),
 	),
 });
@@ -262,11 +263,12 @@ function injectCodemodeTimeout(input: { code?: unknown }): void {
 // truncation and rendering all stay pi's own)
 // ---------------------------------------------------------------------------
 
-function bashLaunchWrap(command: string, outPath: string, statusPath: string): string {
+function bashLaunchWrap(command: string, outPath: string, statusPath: string, marker: string): string {
 	// Job control gives the detached job its own group and avoids Bash's usual
 	// ignored SIGINT disposition for asynchronous commands. Signal verified PIDs,
 	// not an unchecked process group. Windows uses a separate native console.
-	return `set -m; ( ${command}\necho $? > "${statusPath}" ) > "${outPath}" 2>&1 & ` +
+	// The marker finds children that leave the group with setsid.
+	return `set -m; ( export ${JOB_MARKER}=${marker}; ${command}\necho $? > "${statusPath}" ) > "${outPath}" 2>&1 & ` +
 		`BG_PID=$!; echo "__PI_BG_PID:$BG_PID __PI_BG_WINPID:$BG_PID"`;
 }
 
@@ -481,8 +483,10 @@ function stopJob(pi: ExtensionAPI, job: BgJob, by: "user" | "agent", mode: StopM
 		if (!job.identity) throw new Error(job.stopUnavailable ?? "No verified process identity; refusing to stop an unverified PID");
 		const hadResult = !!job.result;
 		const outcome = await stopProcessTree(job.identity, mode);
+		const detached = await describeDetached(job.identity);
+		const detachedNote = detached && ` Detached children still run: ${detached}. They can be shared daemons; Force kill ends them.`;
 		if (outcome === "stuck") throw new Error(mode === "graceful" ?
-			"Some tracked processes are still running; use Force kill to terminate survivors. No automatic escalation was performed." :
+			`Some tracked processes are still running; use Force kill to terminate survivors. No automatic escalation was performed.${detachedNote}` :
 			"Some tracked processes are still running; cleanup is incomplete and can be retried");
 		job.stopping = undefined;
 		job.stopFailed = false;
@@ -490,8 +494,8 @@ function stopJob(pi: ExtensionAPI, job: BgJob, by: "user" | "agent", mode: StopM
 			// Command completion and child cleanup are distinct. Preserve its original
 			// result/lease and never send a second completion for leftover cleanup.
 			trimHistory();
-			return outcome === "gone" ? `Background job #${job.id}'s tracked processes were already gone; no signal sent.` :
-				`Background job #${job.id}'s tracked process tree is gone; its command result is unchanged.`;
+			return (outcome === "gone" ? `Background job #${job.id}'s tracked processes were already gone; no signal sent.` :
+				`Background job #${job.id}'s tracked process tree is gone; its command result is unchanged.`) + detachedNote;
 		}
 		if (outcome === "gone") refreshCompletion(job);
 		if (!job.result) finishJob(job, outcome === "gone" ? "unknown - process already gone" :
@@ -506,8 +510,8 @@ function stopJob(pi: ExtensionAPI, job: BgJob, by: "user" | "agent", mode: StopM
 				catch { /* Acceptance is uncertain; retain the queryable result without retrying. */ }
 			}
 		}
-		return outcome === "gone" ? `Background job #${job.id} was already gone; no signal sent.` :
-			`Background job #${job.id} stopped; its tracked process tree is gone.`;
+		return (outcome === "gone" ? `Background job #${job.id} was already gone; no signal sent.` :
+			`Background job #${job.id} stopped; its tracked process tree is gone.`) + detachedNote;
 	}).catch(error => { if (job.identity) job.stopFailed = true; throw error; })
 		.finally(() => { job.stopping = undefined; job.stopMode = undefined; updateJobStatus(); });
 	updateJobStatus();
@@ -622,7 +626,7 @@ function registerBgTool(pi: ExtensionAPI, toolName: "bash" | "powershell", built
 		`For long-running or blocking commands (builds, servers, installs, tests, waits), set background:true: ` +
 		`the call returns a job id immediately, the command runs detached, and its exit code and output tail are ` +
 		`delivered to you automatically as a new message when it finishes. A background call can be followed up ` +
-		`with job:"<id>" (status + output tail), "<id>:out" (more output), "<id>:stop" (graceful, no automatic escalation), or "<id>:kill" (immediate force kill of the tracked tree). ` +
+		`with job:"<id>" (status + output tail), "<id>:out" (more output), "<id>:stop" (graceful, no automatic escalation), or "<id>:kill" (immediate force kill of the tracked tree and of detached children, including shared daemons the job started). ` +
 		`The latest ${MAX_COMPLETED_JOBS} completed jobs remain queryable until shutdown; killing one is a no-op. ` +
 		`Do independent work first; when blocked use wait({jobs:["shell:<id>"]}) or end your turn. Sleep-waits and poll loops are blocked. ` +
 		`Foreground calls without an explicit timeout are killed after ${shellTimeoutSeconds()}s - set timeout for ` +
@@ -711,7 +715,10 @@ function registerBgTool(pi: ExtensionAPI, toolName: "bash" | "powershell", built
 						writeFileSync(job.scriptPath, windowsBashLaunchScript(commandPath), "utf8");
 						const launcher = windowsLaunchWrap(job.scriptPath, job.outPath, job.errPath);
 						launch = `PI_BG_BASH_EXECUTABLE="$(cygpath -w "$BASH")" powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand ${Buffer.from(launcher, "utf16le").toString("base64")}`;
-					} else launch = bashLaunchWrap(params.command, job.outPath, job.statusPath);
+					} else {
+						job.marker = crypto.randomUUID();
+						launch = bashLaunchWrap(params.command, job.outPath, job.statusPath, job.marker);
+					}
 					const result = await exec(launch, 15) as { content?: Array<{ text?: string }> };
 					const text = result?.content?.map((c) => c.text ?? "").join("") ?? "";
 					const pid = text.match(/__PI_BG_PID:(\d+)/)?.[1];
@@ -737,7 +744,7 @@ function registerBgTool(pi: ExtensionAPI, toolName: "bash" | "powershell", built
 				const osPid = process.platform === "win32" ? job.winPid : job.pid;
 				// Identity discovery must not turn a detached launch back into blocking work.
 				discoverProcesses(job, (osPid == null ? Promise.reject(new Error("The shell did not return a real OS PID")) :
-					captureProcess(osPid, epoch)).then(identity => { job.identity = identity; })
+					captureProcess(osPid, epoch, job.marker)).then(identity => { job.identity = identity; })
 					.catch(error => { job.stopUnavailable = `Cannot verify this job's process identity: ${String(error)}`; }));
 				jobs.set(id, job);
 				if (!epoch.aborted && currentJob(job)) startWatcher(pi, job);

@@ -20,3 +20,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run check
       - run: npm test
+      - name: Stop real processes with pi-bg-bash
+        run: node --test packages/pi-bg-bash/test/native-process-control.test.mjs
+        env:
+          PI_BG_NATIVE_TEST: "1"

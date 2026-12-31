@@ -7,7 +7,7 @@ import { loadExtension } from '../../../test/load-extension.mjs';
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
 
 function setup({ stop = async () => 'stopped', capture = async pid => ({ pid, started: 'fixture' }), windows = false,
-  launchText = '__PI_BG_PID:501 __PI_BG_WINPID:601', hasChildren = () => false, track = async () => {} } = {}) {
+  launchText = '__PI_BG_PID:501 __PI_BG_WINPID:601', hasChildren = () => false, track = async () => {}, detached = () => '' } = {}) {
   const tools = new Map(), commands = new Map(), hooks = new Map(), events = new Map();
   const files = new Map(), intervals = new Set(), messages = [], statuses = [], calls = [], stopped = [];
   let controls, panelSignal;
@@ -22,6 +22,7 @@ function setup({ stop = async () => 'stopped', capture = async pid => ({ pid, st
       throw Object.assign(new Error('missing'), { code: 'ENOENT' });
     }, writeFileSync: (path, content) => files.set(path, content) },
     './lib/process-control': { captureProcess: capture, hasTrackedDescendants: hasChildren, trackLeftovers: track,
+      JOB_MARKER: 'PI_BG_JOB', describeDetached: async () => detached(),
       stopProcessTree: async (identity, mode) => { stopped.push({ identity, mode }); return stop(identity, mode); } },
     './lib/output': { readTail: path => files.get(path) ?? '', oneLine: text => text.replace(/\s+/g, ' ') },
     './lib/panel': { showJobPanel: async (_ctx, api, signal) => { controls = api; panelSignal = signal; } },
@@ -97,7 +98,7 @@ test('Unix background jobs enable job control instead of inheriting ignored SIGI
   const s = setup();
   await s.start();
   await s.launch();
-  assert.match(s.calls[0].command, /^set -m;/);
+  assert.match(s.calls[0].command, /^set -m; \( export PI_BG_JOB=[0-9a-f-]{36}; npm run dev\n/);
   await s.shutdown();
 });
 
@@ -115,6 +116,19 @@ test('a finished job can still stop children found by the scan at completion', a
   scan.resolve();
   assert.match((await kill).content[0].text, /tracked process tree is gone; its command result is unchanged/);
   assert.equal(s.stopped.length, 1);
+  await s.shutdown();
+});
+
+test('graceful stop names detached children and leaves them to Force kill', async () => {
+  let detached = '77 (tmux)';
+  const s = setup({ hasChildren: () => !!detached, detached: () => detached });
+  await s.start();
+  const job = await s.launch();
+  const request = async action => (await s.tools.get('bash').execute(action, { job: `${job.id}:${action}` }, undefined, undefined, s.ctx)).content[0].text;
+  assert.match(await request('stop'), /stopped; .*Detached children still run: 77 \(tmux\).*Force kill ends them/);
+  detached = '';
+  s.files.set(job.statusPath, '0');
+  assert.doesNotMatch(await request('kill'), /Detached/);
   await s.shutdown();
 });
 

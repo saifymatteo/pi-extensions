@@ -97,7 +97,7 @@ export async function showJobPanel(ctx: ExtensionCommandContext, controls: Contr
 			const force = pick.action === "force";
 			if (!(await ctx.ui.confirm(`${force ? "Force kill" : "Gracefully stop"} background job #${job.id}?`,
 				`${oneLine(job.command).slice(0, 500)}\n` + (force ?
-					"Immediately terminates its tracked process tree. Cleanup hooks will not run." :
+					"Immediately terminates its tracked process tree and detached children, including shared daemons it started. Cleanup hooks will not run." :
 					"Requests Ctrl+C shutdown. Survivors remain available for Force kill; no automatic escalation."), { signal })) || signal.aborted) continue;
 			ctx.ui.notify(`${force ? "Force killing" : "Gracefully stopping"} background job #${job.id}…`, "info");
 			try {

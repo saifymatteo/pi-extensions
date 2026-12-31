@@ -20,7 +20,7 @@ The agent orchestrator is a separate external extension, not included here. It m
 
 ## Security and lifecycle
 
-Runs arbitrary shell commands with Pi's OS permissions. Detached processes can outlive Pi; shutdown clears watchers, not processes. Commands/output and status are stored in OS temp `pi-bg-*` files; stale matching files older than 24h are swept at factory load/shutdown. Output tails enter model context/session history. Avoid secrets in commands/output. Network access is whatever the command performs. Renderer ordering can hide the background badge when another extension owns shell rendering.
+Runs arbitrary shell commands with Pi's OS permissions. Detached processes can outlive Pi; shutdown clears watchers, not processes. On Linux and macOS, each job exports a unique `PI_BG_JOB` variable. Force kill uses it to end children that detached with `setsid`, including shared daemons that the job started (for example a `tmux` server); Stop only names them. On macOS, Apple's own programs hide this variable and can escape. Commands/output and status are stored in OS temp `pi-bg-*` files; stale matching files older than 24h are swept at factory load/shutdown. Output tails enter model context/session history. Avoid secrets in commands/output. Network access is whatever the command performs. Renderer ordering can hide the background badge when another extension owns shell rendering.
 
 ## Tests
 

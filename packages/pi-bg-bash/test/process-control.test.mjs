@@ -17,7 +17,7 @@ function fixture({ windows = false, onRead, onSignal, onWait, output, commandErr
     [102, { pid: 102, ppid: 101, started }],
     [500, { pid: 500, ppid: 1, started }], // unrelated
   ]);
-  const calls = [], signals = [], waits = [];
+  const calls = [], signals = [], waits = [], environments = new Map();
   let reads = 0;
   const emitSignal = (pid, signal) => {
     signals.push([pid, signal]);
@@ -34,6 +34,14 @@ function fixture({ windows = false, onRead, onSignal, onWait, output, commandErr
   };
   const api = loadExtension(file, {
     'node:process': fakeProcess,
+    'node:fs/promises': {
+      readdir: async () => ['self', ...[...rows.keys()].map(String)],
+      readFile: async path => {
+        const environment = environments.get(Number(path.split('/')[2]));
+        if (environment === undefined) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+        return environment;
+      },
+    },
     './windows-console': { windowsConsoleInterruptScript: (root, targets, ownerPid) =>
       '# PI_BG_CONSOLE\n' + JSON.stringify({ root, targets, ownerPid }) },
     'node:child_process': {
@@ -77,7 +85,7 @@ function fixture({ windows = false, onRead, onSignal, onWait, output, commandErr
       return waits.length;
     },
   });
-  return { ...api, rows, calls, signals, waits, identity: { pid: 100, started } };
+  return { ...api, rows, environments, calls, signals, waits, identity: { pid: 100, started } };
 }
 
 for (const windows of [false, true]) {
@@ -327,6 +335,57 @@ test('Unix: never adopts a reused group, another session, or a shared group', as
   await otherSession.stopProcessTree(otherIdentity);
   await shared.stopProcessTree(sharedIdentity);
   for (const f of [reused, otherSession, shared]) assert.ok(!f.signals.some(([pid]) => pid === 103));
+});
+
+// 104 called setsid and its parent exited: only the inherited marker still links it to the job.
+function detachedFixture(options) {
+  const f = fixture(options);
+  for (const pid of [101, 102]) f.rows.delete(pid);
+  f.rows.set(104, { pid: 104, ppid: 1, pgid: 104, sess: 104, started: later });
+  f.rows.set(105, { pid: 105, ppid: 104, pgid: 104, sess: 104, started: later }); // its environment is unreadable
+  f.environments.set(104, 'HOME=/x\0PI_BG_JOB=job-a\0');
+  f.environments.set(500, 'PI_BG_JOB=job-ab\0OTHER=PI_BG_JOB=job-a\0'); // similar, but not this job
+  return f;
+}
+
+test('Unix: graceful stop reports a detached child; a later force kill ends it and its children', async () => {
+  const f = detachedFixture({ onSignal: ({ pid, rows }) => rows.delete(pid) });
+  const identity = await f.captureProcess(100, undefined, 'job-a');
+  assert.equal(await f.stopProcessTree(identity, 'graceful'), 'stopped');
+  assert.deepEqual(f.signals, [[100, 'SIGINT']]);
+  assert.match(await f.describeDetached(identity), /^104/);
+  assert.equal(f.hasTrackedDescendants(identity), true);
+  assert.equal(await f.stopProcessTree(identity, 'force'), 'stopped');
+  assert.deepEqual(f.signals.slice(1).map(([pid]) => pid).sort(), [104, 105]);
+  assert.equal(await f.describeDetached(identity), '');
+  assert.equal(f.hasTrackedDescendants(identity), false);
+  assert.ok(f.rows.has(500));
+});
+
+test('Unix: captures a job whose only survivor is a detached child', async () => {
+  const f = detachedFixture();
+  f.rows.delete(100);
+  const identity = await f.captureProcess(100, undefined, 'job-a');
+  assert.equal(f.hasTrackedDescendants(identity), true);
+  assert.equal(await f.stopProcessTree(identity, 'force'), 'stopped');
+  assert.deepEqual(f.signals.map(([pid]) => pid).sort(), [104, 105]);
+});
+
+test('Unix: force kill never signals a PID reused after the marker scan', async () => {
+  const f = detachedFixture();
+  const identity = await f.captureProcess(100, undefined, 'job-a');
+  f.environments.delete(104);
+  const readable = 'PI_BG_JOB=job-a\0';
+  // The marked process exits right after the scan reads it, and a stranger takes its PID.
+  f.environments.get = pid => {
+    if (pid !== 104) return undefined;
+    f.rows.set(104, { pid: 104, ppid: 1, pgid: 104, sess: 104, started: 'Mon Jan 5 12:00:09 2026 UTC' });
+    f.rows.delete(105);
+    f.environments.get = () => undefined;
+    return readable;
+  };
+  await f.stopProcessTree(identity, 'force');
+  assert.ok(!f.signals.some(([pid]) => pid === 104));
 });
 
 test('Windows: stale ParentProcessId cannot attach an older process to a reused root PID', async () => {
