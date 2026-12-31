@@ -4,6 +4,8 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+## [0.1.48] - 2026-12-31
+
 ### Changed
 
 - pi-wait: a steering message ends a running `wait`, so the agent reads it at once. The jobs continue and their results still arrive.
