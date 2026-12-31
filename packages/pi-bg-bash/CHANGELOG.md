@@ -4,6 +4,8 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+## [0.1.10] - 2026-12-31
+
 ### Changed
 
 - Force kill on Linux and macOS also ends children that detached with `setsid`. This includes shared daemons that the job started, such as a `tmux` server. Stop leaves them running and names them with their PIDs. macOS hides the data this needs for Apple's own programs, such as `/bin/sleep`, so those can still escape.

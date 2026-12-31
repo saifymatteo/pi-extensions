@@ -4,6 +4,8 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+## [0.1.49] - 2026-12-31
+
 ### Changed
 
 - pi-bg-bash: Force kill on Linux and macOS also ends children that detached with `setsid`, including shared daemons that the job started. Stop leaves them running and names them.
