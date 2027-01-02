@@ -235,10 +235,11 @@ An invalid value warns once and falls back to inheritance. The shipped fleet com
 
 ## Turn budgets and stall recovery
 
-`maxTurns` sets the turn budget for subagents, enforced in two stages:
+`maxTurns` sets the turn budget for subagents, enforced in three stages:
 
 - **Soft grace** at the budget: the child is steered once to wrap up and deliver its final answer.
-- **Hard kill** at budget + 5 turns: the child is terminated and the run reported as failed with a `turn-budget-exhausted` reason, preserving output produced so far.
+- **Tool block** at budget + 5 turns: every tool call fails with a message to write the final report. This needs pi-orchestrator loaded in the child.
+- **Hard kill** at budget + 10 turns: the child is terminated and the run reported as failed with a `turn-budget-exhausted` reason, preserving output produced so far.
 
 A per-agent frontmatter `maxTurns` overrides this config default; invalid runtime values fall back to the default.
 

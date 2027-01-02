@@ -1,5 +1,7 @@
 # Event-bus result leases preserve agent fleet lifetime
 
+> Changed by [ADR-0024](0024-keep-workers-on-escape.md): Escape: claimed runs go on.
+
 Other extensions can collect agent results through a session-scoped provider without a direct package dependency. This extends ADR-0014's dispatch model: a consumer can combine agent outcomes with other compatible sources, while blocking dispatch remains available. The consumer discovers the session's agent producer synchronously through the `async-work:providers:v1` event-bus protocol; the existing live-session owner in ADR-0020 owns claims, execution promises, retained outcomes, and delivery. There is no second execution registry or additional delegate action.
 
 ## Handoff and fallback
