@@ -80,7 +80,8 @@ export interface RunWatcher {
 	startMany(inputs: RunWatcherStartInput[]): RunHandle[];
 	entries(): Array<AcceptedRun & { elapsedMs: number; deliveryError?: string; verdict?: Verdict }>;
 	snapshot(): RunningTask[];
-	cancel(runId: number): { ok: true } | { ok: false; error: string };
+	/** `reason` is what the Result says; the default names the orchestrator. */
+	cancel(runId: number, reason?: string): { ok: true } | { ok: false; error: string };
 	/** Raise a running run's turn budget (ADR-0023). */
 	extend(runId: number, turns: number): ExtendOutcome;
 	/** Stop these runs without a push: the blocking call that owns them was interrupted. */
@@ -89,6 +90,9 @@ export interface RunWatcher {
 	confirmDeliveries(deliveryIds: ReadonlySet<string>): void;
 	retryDelivery(runId: number): { ok: true } | { ok: false; error: string };
 }
+
+export const CANCELLED_BY_ORCHESTRATOR = "Cancelled by orchestrator.";
+export const STOPPED_BY_USER = "Stopped by the user.";
 
 const emptyProgress = (): RunProgress => ({ turns: 0, toolTurns: 0, contextTokens: 0, inputTokens: 0, outputTokens: 0 });
 
@@ -112,6 +116,7 @@ export function createRunWatcher(deps: RunWatcherDeps): RunWatcher {
 		extend?: (turns: number) => ExtendOutcome;
 		killIssued: boolean;
 		cancelled: boolean;
+		cancelReason?: string;
 		aborted: boolean;
 		started: boolean;
 		settled: boolean;
@@ -199,7 +204,7 @@ export function createRunWatcher(deps: RunWatcherDeps): RunWatcher {
 		if (record.started) active--;
 		if (record.cancelled || record.aborted) result = {
 			...result, completedNormally: false, stopReason: "aborted",
-			errorMessage: record.cancelled ? "Cancelled by orchestrator." : "Parent session aborted.",
+			errorMessage: record.cancelled ? record.cancelReason ?? CANCELLED_BY_ORCHESTRATOR : "Parent session aborted.",
 		};
 		record.outcome = result;
 		if (record.aborted || record.input.pushResult === false) records.delete(record.input.runId);
@@ -353,9 +358,10 @@ export function createRunWatcher(deps: RunWatcherDeps): RunWatcher {
 			id: r.input.widgetKey, agent: r.input.agent, task: r.input.task, mode: r.input.mode,
 			state: r.state, ...r.progress, verdict: (r.outcome ? resultVerdict(r.outcome) : undefined),
 		})),
-		cancel(runId) {
+		cancel(runId, reason) {
 			const record = records.get(runId);
 			if (!record || record.settled) return { ok: false, error: `No live run with id ${runId}. Finished runs cannot be cancelled.` };
+			if (!record.cancelled) record.cancelReason = reason;
 			record.cancelled = true;
 			record.controller.abort();
 			kill(record);

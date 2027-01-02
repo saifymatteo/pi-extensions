@@ -520,6 +520,15 @@ test("a submission that fails does not hold back the next Result", async () => {
 	assert.equal(sends, 2);
 });
 
+test("the first reason of a cancel stays", async () => {
+	const h = makeWatcher();
+	const run = h.startManual();
+	h.watcher.cancel(run.runId, "Stopped by the user.");
+	h.watcher.cancel(run.runId);
+	run.settle(); await flush();
+	assert.equal(h.deliveries[0].result.errorMessage, "Stopped by the user.");
+});
+
 test("held completions may be claimed; release restores eligibility without cancelling execution", async () => {
 	let idle = false;
 	const h = makeWatcher({ canDeliver: () => idle });

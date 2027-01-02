@@ -42,7 +42,7 @@ import { Type } from "typebox";
 import type { AgentConfig } from "./agents.ts";
 import { toolMatchesAnyMatcher } from "./config.ts";
 import { VERDICT_INSTRUCTION, getFinalOutput, resultVerdict, verdictSuffix } from "./verdict.ts";
-import { createRunWatcher, type RunDelivery, type RunHandle, type RunWatcher, type RunWatcherStartInput, type RunningTask } from "./run-lifecycle.ts";
+import { CANCELLED_BY_ORCHESTRATOR, createRunWatcher, STOPPED_BY_USER, type RunDelivery, type RunHandle, type RunWatcher, type RunWatcherStartInput, type RunningTask } from "./run-lifecycle.ts";
 export { createRunWatcher, type RunDelivery, type RunWatcher } from "./run-lifecycle.ts";
 
 const MAX_PARALLEL_TASKS = 8;
@@ -191,6 +191,19 @@ let activeWatcher: RunWatcher | undefined;
 
 export function abortActiveRuns(): void {
 	activeWatcher?.abortAll();
+}
+
+/** The runs that the user can stop: queued or running. */
+export function liveRuns(): Array<{ runId: number; agent: string; task: string }> {
+	return (activeWatcher?.entries() ?? []).filter((run) => run.state === "queued" || run.state === "running");
+}
+
+/** Stop one run or all for the user. Each Result is still delivered, so the
+ *  orchestrator learns of it. Returns the ids that were stopped. */
+export function stopRuns(target: number | "all"): number[] {
+	const ids = liveRuns().map((run) => run.runId).filter((id) => target === "all" || id === target);
+	// The newest first: a freed slot must not start a run that is about to stop.
+	return ids.reverse().filter((id) => activeWatcher?.cancel(id, STOPPED_BY_USER).ok).reverse();
 }
 
 const NL = String.fromCharCode(10);
@@ -1717,7 +1730,7 @@ function deliveryText(delivery: RunDelivery): string {
 			? `✗ Run ${delivery.runId} — ${delivery.agent} — failed${r.stopReason ? ` (${r.stopReason})` : ""}`
 			: `✓ Run ${delivery.runId} — ${delivery.agent} — completed${verdictSuffix(resultVerdict(r))}`;
 	// getResultOutput already carries the session note and, for a cancelled
-	// run, the "Cancelled by orchestrator." reason; add neither twice.
+	// run, the reason; add neither twice.
 	const body = delivery.cancelled
 		? getResultOutput(r)
 		: failed
@@ -2087,7 +2100,7 @@ export function registerDelegateTool(pi: any, deps: DelegateDeps): void {
 							trimmed.startsWith("Files touched:") ||
 							trimmed.startsWith("Subagent session:") ||
 							trimmed.startsWith("[Output truncated:") ||
-							trimmed === "Cancelled by orchestrator.";
+							trimmed === CANCELLED_BY_ORCHESTRATOR || trimmed === STOPPED_BY_USER;
 						if (isMeta && !metaStarted) {
 							lines.push("");
 							metaStarted = true;

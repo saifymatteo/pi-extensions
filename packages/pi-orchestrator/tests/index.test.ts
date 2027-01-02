@@ -11,7 +11,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import {
+import orchestratorExtension, {
 	buildDelegateDeps,
 	installChildParentPrompt,
 	installChildToolGate,
@@ -462,6 +462,7 @@ function toolsetPi(tools?: any[]) {
 		registerTool() {},
 		registerCommand(name: string, def: any) {
 			((handlers as any).command ??= {})[name] = def.handler;
+			((handlers as any).completions ??= {})[name] = def.getArgumentCompletions;
 		},
 	};
 	return { stub, handlers, calls };
@@ -489,6 +490,26 @@ async function loadExtension(): Promise<any> {
 	const mod = await import("../src/index.ts");
 	return mod.default;
 }
+
+test("/orchestrator stop: explains wrong input, and says when nothing runs", async () => {
+	await withAgentDir(false, async () => {
+		const { stub, handlers } = toolsetPi();
+		orchestratorExtension(stub);
+		const notes: string[] = [];
+		const ctx = { cwd: process.cwd(), ui: { notify: (text: string) => notes.push(text), setWidget() {} } };
+		const run = (handlers as any).command.orchestrator;
+		await run("stop", ctx);
+		await run("stop soon", ctx);
+		await run("stop 7", ctx);
+		await run("stop all", ctx);
+		assert.match(notes[0], /Usage: \/orchestrator stop <run>\|all/);
+		assert.equal(notes[1], notes[0]);
+		assert.equal(notes[2], "Run 7 is not running.");
+		assert.equal(notes[3], "No subagents are running.");
+		const values = (handlers as any).completions.orchestrator("st").map((item: any) => item.value);
+		assert.deepEqual(values, ["stop all"]);
+	});
+});
 
 test("session config follows ctx.cwd and both commands save into the selected extensions directory", async () => {
 	await withAgentDir(true, async () => {

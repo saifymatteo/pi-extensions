@@ -165,7 +165,7 @@ test("agent names longer than 12 chars are truncated, never padded", () => {
 // Captures the tool definition pi would register, then drives renderResult
 // directly with a passthrough theme (fg/bold return the text unchanged).
 
-import { registerDelegateTool } from "../src/delegate.ts";
+import { liveRuns, registerDelegateTool, stopRuns } from "../src/delegate.ts";
 
 const delegateTool: any = (() => {
 	let captured: any;
@@ -1850,6 +1850,22 @@ test("parent Escape in a blocking call stops its own runs and leaves async ones"
 	assert.equal((await blocking).isError, true);
 	await h.drain(); await h.drain();
 	assert.equal(h.sendCalls.length, 1);
+});
+
+test("stopRuns: the user stops one run or all, and each Result says who did it", async () => {
+	const h = dispatchHarness();
+	const ids: number[] = [];
+	for (const task of ["one", "two", "three"]) ids.push((await h.execute({ agent: "scout", task })).details.accepted[0].runId);
+	assert.deepEqual(liveRuns().map((run) => run.runId), ids);
+	assert.deepEqual(stopRuns(ids[1]), [ids[1]]);
+	assert.deepEqual(h.calls.map((c) => c.killCount), [0, 1, 0]);
+	assert.deepEqual(stopRuns(99999), []);
+	h.resolveRun(); h.resolveRun();
+	await h.drain(); await h.drain();
+	assert.deepEqual(stopRuns("all"), [ids[2]]);
+	h.resolveRun();
+	await h.drain(); await h.drain();
+	assert.equal(h.sendCalls.filter((c) => /Stopped by the user/.test(JSON.stringify(c.msg))).length, 2);
 });
 
 for (const event of ["session_start", "session_shutdown"]) {
