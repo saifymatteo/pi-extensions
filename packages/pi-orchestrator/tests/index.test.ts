@@ -211,6 +211,25 @@ test("installChildToolGate: non-matching tool passes through", async () => {
 	}
 });
 
+test("installChildToolGate: every tool is blocked once the parent wrote the block file", async (t) => {
+	const directory = fs.mkdtempSync(path.join(os.tmpdir(), "tool-block-test-"));
+	const blockFile = path.join(directory, "block");
+	process.env.PI_ORCHESTRATOR_TOOL_BLOCK_FILE = blockFile;
+	t.after(() => {
+		delete process.env.PI_ORCHESTRATOR_TOOL_BLOCK_FILE;
+		fs.rmSync(directory, { recursive: true, force: true });
+	});
+	const pi = capturePi();
+	installChildToolGate(pi as any);
+	const handler = pi.handlers["tool_call"]?.[0];
+	assert.ok(handler);
+	assert.equal(await handler({ toolName: "read" }), undefined);
+	fs.writeFileSync(blockFile, "");
+	const result = await handler({ toolName: "read" });
+	assert.equal(result?.block, true);
+	assert.match(result.reason, /final report/);
+});
+
 test("installChildToolGate: absent/empty env installs no handler", () => {
 	delete process.env.PI_ORCHESTRATOR_BLOCKED_TOOLS;
 	const pi = capturePi();

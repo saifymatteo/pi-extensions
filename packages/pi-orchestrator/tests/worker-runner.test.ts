@@ -26,7 +26,7 @@ function harness(t: { after: (fn: () => void) => void }, scenario: string, overr
 	const audit = () => JSON.parse(fs.readFileSync(path.join(directory, "audit.json"), "utf8"));
 	const assertClean = () => {
 		const data = audit();
-		for (const p of [data.promptFile, data.parentFile].filter(Boolean)) {
+		for (const p of [data.promptFile, data.parentFile, data.toolBlockFile].filter(Boolean)) {
 			assert.equal(fs.existsSync(p), false, `removed temp file ${p}`);
 			assert.equal(fs.existsSync(path.dirname(p)), false, "removed temp directory");
 		}
@@ -190,15 +190,20 @@ test("real child: stalled session setup flushes waiters and never sends prompt a
 	h.assertClean();
 });
 
-test("real child: budget steers once, allows five grace turns, then kills with partial output", { timeout: 8000 }, async (t) => {
-	const h = harness(t, "budget", { maxTurns: 1 });
+test("real child: budget steers once, blocks tools after five turns, then kills after five more with partial output", { timeout: 8000 }, async (t) => {
+	const toolsBlocked: Record<number, boolean> = {};
+	const h = harness(t, "budget", {
+		maxTurns: 1,
+		onProgress: ({ turns }) => { toolsBlocked[turns] = fs.existsSync(h.audit().toolBlockFile); },
+	});
 	const result = await runSingleAgent(h.options);
 	assert.equal(result.completedNormally, false);
 	assert.equal(result.stopReason, "turn-budget-exhausted");
-	assert.equal(result.usage.turns, 6);
+	assert.equal(result.usage.turns, 11);
+	assert.deepEqual([toolsBlocked[1], toolsBlocked[5], toolsBlocked[6], toolsBlocked[10]], [false, false, true, true]);
 	assert.equal(result.messages.length, 1);
 	assert.equal(h.audit().commands.filter((c: { type: string }) => c.type === "steer").length, 1);
-	assert.match(result.errorMessage!, /soft grace steered at turn 1, hard limit 6/);
+	assert.match(result.errorMessage!, /wrap-up at turn 1, tools blocked at turn 6, hard limit 11/);
 	h.assertClean();
 });
 
@@ -261,6 +266,14 @@ test("real child: idempotent cancellation escalates ignored SIGTERM after 3 seco
 	h.assertClean();
 });
 
+test("real child: a report on the turn of the hard limit still completes the run", { timeout: 8000 }, async (t) => {
+	const h = harness(t, "late-report", { maxTurns: 1 });
+	const result = await runSingleAgent(h.options);
+	assert.equal(result.usage.turns, 11);
+	assert.equal(result.completedNormally, true);
+	assert.equal(result.stopReason === "turn-budget-exhausted", false);
+});
+
 test("real child: resume loads the finished session, then sends the reply as the prompt", { timeout: 8000 }, async (t) => {
 	const h = harness(t, "success", { task: "use Redis", resumeSession: "/sessions/worker-1.jsonl", sessionOpts: { persist: false } });
 	const result = await runSingleAgent(h.options);
@@ -269,7 +282,7 @@ test("real child: resume loads the finished session, then sends the reply as the
 	const a = h.audit();
 	assert.deepEqual(a.commands.map((c: { type: string }) => c.type), ["switch_session", "get_state", "prompt"], "no new_session: resume never forks a fresh transcript");
 	assert.equal(a.commands[0].sessionPath, "/sessions/worker-1.jsonl");
-	assert.match(a.commands[2].message, /^Reply from the orchestrator: use Redis$/);
+	assert.match(a.commands[2].message, /^Reply from the orchestrator: use Redis\n\nYou have a new budget of 20 turns, and your tools work again\.$/);
 	assert.equal(a.args.includes("--no-session"), false, "a resumed run writes back into its session");
 	h.assertClean();
 });

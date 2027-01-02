@@ -74,8 +74,18 @@ export function parseBlockedToolsEnv(value: string): string[] {
  * also enforces matchers whose tools the parent's registry could not see,
  * with a visible reason.
  * Fail-soft: with an absent/empty env var no handler is installed at all.
+ *
+ * A second handler blocks every tool once the parent creates the file named in
+ * PI_ORCHESTRATOR_TOOL_BLOCK_FILE: the turn budget is used up (ADR-0024).
  */
 export function installChildToolGate(pi: any): void {
+	const toolBlockFile = process.env.PI_ORCHESTRATOR_TOOL_BLOCK_FILE;
+	if (toolBlockFile) {
+		pi.on("tool_call", async () => {
+			if (!fs.existsSync(toolBlockFile)) return;
+			return { block: true, reason: "Your turn budget is used up, so no tool works any more. Write your final report now." };
+		});
+	}
 	const matchers = parseBlockedToolsEnv(process.env.PI_ORCHESTRATOR_BLOCKED_TOOLS ?? "");
 	if (matchers.length === 0) return;
 

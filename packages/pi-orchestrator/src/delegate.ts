@@ -18,7 +18,7 @@
  *
  * Orphan safety (user requirement: no background agents after pi dies):
  *   - Children get a held-open stdin pipe (see above); a runaway child is
- *     reaped by the turn budget (hard kill at maxTurns + 5), the stall
+ *     reaped by the turn budget (hard kill at maxTurns + 10), the stall
  *     watchdog (hard kill after stallTimeoutMs of silence, ADR-0006),
  *     or shutdown.
  *   - Child-side watchdog (installed in index.ts) polls the parent PID and
@@ -49,8 +49,10 @@ const PER_TASK_OUTPUT_CAP = 50 * 1024;
 /** Turn budget default (ADR-0006); overridden by orchestrator.json `maxTurns`
  *  (via deps.getMaxTurns) or per-agent frontmatter `maxTurns`. */
 const DEFAULT_MAX_TURNS = 50;
-/** Hard-kill grace margin past the soft-grace budget (ADR-0006). */
-const TURN_BUDGET_GRACE = 5;
+/** Turns past the budget at which the child's tools are blocked, and at which
+ *  it is killed (ADR-0024). */
+const TOOL_BLOCK_GRACE = 5;
+const HARD_KILL_GRACE = 10;
 /** Budget checkpoint (ADR-0023): notice at this share of the budget; `extend`
  *  can raise the budget up to LIMIT × the run's base budget. */
 const BUDGET_CHECKPOINT_SHARE = 0.8;
@@ -1105,6 +1107,7 @@ export async function runSingleAgent(opts: RunSingleAgentOptions): Promise<Singl
 	let tmpPromptPath: string | null = null;
 	let tmpParentPromptDir: string | null = null;
 	let parentPromptFilePath: string | undefined;
+	let toolBlockDir: string | undefined;
 
 	const currentResult: SingleResult = {
 		agent: agentName,
@@ -1189,6 +1192,11 @@ export async function runSingleAgent(opts: RunSingleAgentOptions): Promise<Singl
 
 		if (signal?.aborted) return abortResult();
 
+		// The child's gate blocks every tool once this file exists (ADR-0024).
+		toolBlockDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-orchestrator-block-"));
+		const toolBlockFile = path.join(toolBlockDir, "block");
+		let toolsBlocked = false;
+
 		let wasAborted = false;
 		let settled = false;
 		let budgetWarned = false;
@@ -1229,6 +1237,7 @@ export async function runSingleAgent(opts: RunSingleAgentOptions): Promise<Singl
 					...process.env,
 					PI_ORCHESTRATOR_CHILD: "1",
 					PI_ORCHESTRATOR_BLOCKED_TOOLS: blockedTools.join(","),
+					PI_ORCHESTRATOR_TOOL_BLOCK_FILE: toolBlockFile,
 					// Only set when parent-prompt forwarding produced a file
 					// (config forwardParentPrompt; see installChildParentPrompt
 					// in index.ts).
@@ -1380,17 +1389,25 @@ export async function runSingleAgent(opts: RunSingleAgentOptions): Promise<Singl
 							});
 						} catch { /* A notice observer cannot own the child lifecycle. */ }
 					}
-					// Two-stage turn budget (ADR-0006): soft grace at the
-					// budget (once), hard kill after the grace margin.
+					// Turn budget (ADR-0006, ADR-0024): wrap-up message at the
+					// budget (once), then no more tools, then the hard kill.
 					if (currentResult.usage.turns >= budget && !budgetWarned) {
 						budgetWarned = true;
 						// Tolerate rejection (e.g. agent not streaming anymore).
 						sendRpc(proc, {
 							type: "steer",
-							message: "You are near your turn budget. Wrap up now and deliver your final answer.",
+							message:
+								`Your turn budget of ${budget} turns is used up. Stop now: finish only what would be broken otherwise, ` +
+								`and write your final report. Say what is done and what is not. After ${TOOL_BLOCK_GRACE} more turns no tool works.`,
 						});
 					}
-					if (currentResult.usage.turns >= budget + TURN_BUDGET_GRACE) {
+					if (currentResult.usage.turns >= budget + TOOL_BLOCK_GRACE && !toolsBlocked) {
+						toolsBlocked = true;
+						try { fs.writeFileSync(toolBlockFile, ""); } catch { /* The hard kill still applies. */ }
+					}
+					// A turn without tools is the report: let it settle.
+					const reported = !isToolTurn(event.message as Message, event.toolResults);
+					if (currentResult.usage.turns >= budget + HARD_KILL_GRACE + (reported ? 1 : 0)) {
 						stopStallWatchdog();
 						// First killer wins: buffered turn_end lines after a
 						// stall kill must not relabel the run as budget-exhausted.
@@ -1400,7 +1417,7 @@ export async function runSingleAgent(opts: RunSingleAgentOptions): Promise<Singl
 							currentResult.stopReason = "turn-budget-exhausted";
 							currentResult.errorMessage =
 								`Turn budget exhausted: hard-killed at turn ${currentResult.usage.turns} ` +
-								`(soft grace steered at turn ${budget}, hard limit ${budget + TURN_BUDGET_GRACE}). ` +
+								`(wrap-up at turn ${budget}, tools blocked at turn ${budget + TOOL_BLOCK_GRACE}, hard limit ${budget + HARD_KILL_GRACE}). ` +
 								`Captured output up to this turn is preserved.`;
 							currentResult.completedNormally = false;
 						}
@@ -1540,7 +1557,9 @@ export async function runSingleAgent(opts: RunSingleAgentOptions): Promise<Singl
 				// is why stdin is a pipe; a rejected prompt is failed via the
 				// "init" response above.
 				if (!ready || closed || killing || signal?.aborted) return;
-				const message = resumeSession ? `Reply from the orchestrator: ${task}` : `Task: ${task}`;
+				const message = resumeSession
+					? `Reply from the orchestrator: ${task}\n\nYou have a new budget of ${budget} turns, and your tools work again.`
+					: `Task: ${task}`;
 				sendRpc(proc, { id: "init", type: "prompt", message });
 			});
 		});
@@ -1575,6 +1594,12 @@ export async function runSingleAgent(opts: RunSingleAgentOptions): Promise<Singl
 		if (tmpParentPromptDir)
 			try {
 				fs.rmdirSync(tmpParentPromptDir);
+			} catch {
+				/* ignore */
+			}
+		if (toolBlockDir)
+			try {
+				fs.rmSync(toolBlockDir, { recursive: true, force: true });
 			} catch {
 				/* ignore */
 			}
