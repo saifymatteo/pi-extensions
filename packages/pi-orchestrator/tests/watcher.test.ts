@@ -242,9 +242,9 @@ test("cancel: kill handle registered AFTER cancel still fires (pre-spawn race)",
 	await h.finishAll();
 });
 
-// ── AbortAll (ESC: full stop, no deliveries) ────────────────────────────────
+// ── AbortAll (session teardown: full stop, no deliveries) ────────────────────────────────
 
-test("abortAll: kills every live run and settles deliver NOTHING (user aborted)", async () => {
+test("abortAll: kills every live run and settles deliver NOTHING (session teardown)", async () => {
 	const h = makeWatcher();
 	const a = h.startManual({ runId: 1, agent: "scout" });
 	const b = h.startManual({ runId: 2, agent: "worker" });

@@ -23,7 +23,8 @@
  *     or shutdown.
  *   - Child-side watchdog (installed in index.ts) polls the parent PID and
  *     exits the child when the parent disappears (catches SIGKILL within 5s).
- *   - Normal paths: abort signal (Esc) and session_shutdown kill children.
+ *   - Normal paths: session_shutdown kills children; Esc kills only those of a
+ *     blocking call (ADR-0024).
  */
 
 import { spawn, type ChildProcess } from "node:child_process";
@@ -2132,17 +2133,9 @@ export function registerDelegateTool(pi: any, deps: DelegateDeps): void {
 		return box;
 	});
 
-	// ESC kill for async children (ADR-0014): pi exposes no abort event, but an
-	// aborted turn's final assistant message carries stopReason "aborted". ESC
-	// while the orchestrator streams therefore kills the whole fleet (blocking
-	// children via their tool-call signal, async children via the watcher);
-	// ESC while fully idle is a pi-level no-op and cannot be observed.
-	pi.on?.("agent_end", (event: any, ctx: any) => {
-		const messages: any[] = event?.messages ?? [];
-		const last = messages[messages.length - 1];
-		if (last?.role === "assistant" && last?.stopReason === "aborted") { sessionEpoch++; watcher.abortAll(); }
-		else scheduleReceiptCheck(ctx);
-	});
+	// ESC ends only the orchestrator's turn (ADR-0024). A blocking call stops its
+	// own runs through its tool-call signal; async runs go on and still report.
+	pi.on?.("agent_end", (_event: any, ctx: any) => scheduleReceiptCheck(ctx));
 
 	pi.registerTool({
 		name: "delegate",
@@ -2228,12 +2221,14 @@ export function registerDelegateTool(pi: any, deps: DelegateDeps): void {
 			const toolSignal = asyncMode ? undefined : signal ?? deps.getSignal();
 			if (toolSignal?.aborted) return error("Delegation aborted before admission.", mode);
 			const epoch = sessionEpoch;
-			const abort = () => { sessionEpoch++; watcher.abortAll(); };
+			const ownRuns: number[] = [];
+			const abort = () => watcher.abort(ownRuns);
 			const dispatchDefaults = deps.getDispatchDefaults(ctx);
 			const extensions = deps.getChildExtensions?.() ?? [];
 			const parentPrompt = deps.getForwardParentPrompt?.() ? deps.getParentPrompt?.() : undefined;
 			const makeInput = (task: typeof tasks[number], index: number, partial: OnUpdateCallback | undefined): RunWatcherStartInput => {
 				const runId = nextFleetRunId();
+				ownRuns.push(runId);
 				const agent = agents.find((a) => a.name === task.agent)!;
 				return {
 					runId, agent: task.agent, task: task.task, mode,

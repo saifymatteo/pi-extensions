@@ -1794,7 +1794,7 @@ test("late busy completion after pre-settle flushes once when the host becomes i
 	assert.deepEqual(liveStates(), []);
 });
 
-test("shared wait timeout release does not kill workers or shield them from parent Escape", async () => {
+test("parent Escape keeps async workers: a lease still resolves and nothing is lost", async () => {
 	const h = dispatchHarness();
 	const accepted = await h.execute({ agent: "scout", task: "timeout" });
 	const ids = accepted.details.accepted.map((run: any) => run.runId);
@@ -1803,10 +1803,11 @@ test("shared wait timeout release does not kill workers or shield them from pare
 	lease.release(); lease.release(); lease.commit();
 	assert.equal(h.calls[0].killCount, 0);
 	const reclaimed = h.discover().claim(ids, "again");
-	const rejected = assert.rejects(reclaimed.result, /stale session/);
 	await h.emit("agent_end", { messages: [{ role: "assistant", stopReason: "aborted" }] });
-	assert.equal(h.calls[0].killCount, 1);
-	h.resolveRun(); await rejected; await releasedResult;
+	assert.equal(h.calls[0].killCount, 0);
+	h.resolveRun();
+	assert.equal((await reclaimed.result).length, 1);
+	await releasedResult;
 	reclaimed.commit(); reclaimed.release();
 	assert.equal(h.sendCalls.length, 0);
 });
@@ -1827,6 +1828,28 @@ test("a Result held during a manual compaction is delivered when the host is idl
 		for (let i = 0; i < 50 && !h.sendCalls.length; i++) await new Promise((resolve) => setTimeout(resolve, 10));
 		assert.equal(h.sendCalls.length, 1);
 	}
+});
+
+test("parent Escape: an async result is still delivered", async () => {
+	const h = dispatchHarness();
+	await h.execute({ agent: "scout", task: "long work" });
+	await h.emit("agent_end", { messages: [{ role: "assistant", stopReason: "aborted" }] });
+	h.resolveRun();
+	await h.drain(); await h.drain();
+	assert.equal(h.sendCalls.length, 1);
+});
+
+test("parent Escape in a blocking call stops its own runs and leaves async ones", async () => {
+	const h = dispatchHarness();
+	await h.execute({ agent: "scout", task: "async work" });
+	const controller = new AbortController();
+	const blocking = h.execute({ agent: "worker", task: "blocking work", async: false }, controller.signal);
+	controller.abort();
+	assert.deepEqual(h.calls.map((c) => c.killCount), [0, 1]);
+	h.resolveRun(); h.resolveRun();
+	assert.equal((await blocking).isError, true);
+	await h.drain(); await h.drain();
+	assert.equal(h.sendCalls.length, 1);
 });
 
 for (const event of ["session_start", "session_shutdown"]) {

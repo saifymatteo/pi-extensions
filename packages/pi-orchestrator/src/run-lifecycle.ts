@@ -83,6 +83,8 @@ export interface RunWatcher {
 	cancel(runId: number): { ok: true } | { ok: false; error: string };
 	/** Raise a running run's turn budget (ADR-0023). */
 	extend(runId: number, turns: number): ExtendOutcome;
+	/** Stop these runs without a push: the blocking call that owns them was interrupted. */
+	abort(runIds: readonly number[]): void;
 	abortAll(): void;
 	confirmDeliveries(deliveryIds: ReadonlySet<string>): void;
 	retryDelivery(runId: number): { ok: true } | { ok: false; error: string };
@@ -243,6 +245,21 @@ export function createRunWatcher(deps: RunWatcherDeps): RunWatcher {
 		} finally { draining = false; }
 		publish();
 	}
+	function abortRecords(stopped: Record[]) {
+		aborting = true;
+		// Mark every entry first: cancellation callbacks cannot deliver a sibling.
+		for (const record of stopped) record.aborted = true;
+		try {
+			for (const record of stopped) {
+				if (record.settled) { records.delete(record.input.runId); continue; }
+				record.controller.abort();
+				kill(record);
+				if (!record.started) finish(record, failedResult(record.input, "Session aborted before launch."));
+			}
+		} finally { aborting = false; }
+		// Other calls may still have queued runs.
+		drain();
+	}
 	function startMany(inputs: RunWatcherStartInput[]): RunHandle[] {
 		// Apply current limits to existing FIFO work before considering new work.
 		drain();
@@ -358,22 +375,8 @@ export function createRunWatcher(deps: RunWatcherDeps): RunWatcher {
 			try { return record.extend(turns); }
 			catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) }; }
 		},
-		abortAll() {
-			aborting = true;
-			const current = [...records.values()];
-			// Mark every entry first: cancellation callbacks cannot deliver a sibling.
-			for (const record of current) record.aborted = true;
-			queue.length = 0;
-			try {
-				for (const record of current) {
-					if (record.settled) { records.delete(record.input.runId); continue; }
-					record.controller.abort();
-					kill(record);
-					if (!record.started) finish(record, failedResult(record.input, "Session aborted before launch."));
-				}
-			} finally { aborting = false; }
-			publish();
-		},
+		abort(runIds) { abortRecords(runIds.flatMap((id) => records.get(id) ?? [])); },
+		abortAll() { abortRecords([...records.values()]); },
 		confirmDeliveries(ids) {
 			for (const [id, record] of records) {
 				if (record.settled && ids.has(record.deliveryId)) records.delete(id);
