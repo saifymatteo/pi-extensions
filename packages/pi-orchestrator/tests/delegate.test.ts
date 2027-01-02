@@ -1811,6 +1811,24 @@ test("shared wait timeout release does not kill workers or shield them from pare
 	assert.equal(h.sendCalls.length, 0);
 });
 
+test("a Result held during a manual compaction is delivered when the host is idle again", { timeout: 3000 }, async () => {
+	for (const event of ["session_compact", "session_compact_failed"]) {
+		const h = dispatchHarness();
+		await h.execute({ agent: "scout", task: "work" });
+		let idle = false;
+		h.ctx.isIdle = () => idle;
+		await h.emit("agent_settled");
+		h.resolveRun();
+		await h.drain();
+		await h.emit(event, { reason: "manual" });
+		await h.drain();
+		assert.equal(h.sendCalls.length, 0, "the host still compacts");
+		idle = true;
+		for (let i = 0; i < 50 && !h.sendCalls.length; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+		assert.equal(h.sendCalls.length, 1);
+	}
+});
+
 for (const event of ["session_start", "session_shutdown"]) {
 	test(`shared wait ${event} invalidates providers, leases, and scheduled idle flush`, async () => {
 		const h = dispatchHarness();

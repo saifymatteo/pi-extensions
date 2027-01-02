@@ -1940,6 +1940,20 @@ export function registerDelegateTool(pi: any, deps: DelegateDeps): void {
 			watcher.flush();
 		});
 	});
+	// A manual compaction ends without agent_settled, and its hooks run before the
+	// host is idle. Look again until it is.
+	function flushWhenIdle(epoch: number): void {
+		if (epoch !== sessionEpoch) return;
+		if (sessionContext?.isIdle?.() === true) return watcher.flush();
+		setTimeout(() => flushWhenIdle(epoch), 100).unref?.();
+	}
+	for (const event of ["session_compact", "session_compact_failed"]) {
+		pi.on?.(event, (event: any) => {
+			if (event.reason !== "manual") return;
+			const epoch = sessionEpoch;
+			setImmediate(() => flushWhenIdle(epoch));
+		});
+	}
 	for (const event of ["message_end", "turn_end", "agent_settled"]) {
 		pi.on?.(event, (_event: any, ctx: any) => scheduleReceiptCheck(ctx));
 	}

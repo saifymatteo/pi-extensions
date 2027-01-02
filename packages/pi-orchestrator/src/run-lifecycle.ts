@@ -165,7 +165,11 @@ export function createRunWatcher(deps: RunWatcherDeps): RunWatcher {
 	function flush() {
 		try { if (deps.canDeliver && !deps.canDeliver()) return; }
 		catch { return; /* unavailable host context: retain outcomes */ }
-		for (const record of records.values()) if (eligible(record)) submit(record);
+		// One at a time: it starts a turn, and the next boundary takes the others.
+		// Those submitted during that turn would wait in the host's follow-up
+		// queue, which Escape clears.
+		const next = [...records.values()].find(eligible);
+		if (next) submit(next);
 	}
 	function submit(record: Record) {
 		if (record.aborted || !record.outcome || record.claim) return;
@@ -178,6 +182,7 @@ export function createRunWatcher(deps: RunWatcherDeps): RunWatcher {
 			record.state = "delivery-failed";
 			record.deliveryError = error instanceof Error ? error.message : String(error);
 			publish();
+			flush(); // No turn started, so no boundary comes for the others.
 		};
 		try {
 			const returned = deps.deliver(delivery(record));

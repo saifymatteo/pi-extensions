@@ -498,6 +498,28 @@ test("lease commit/release are nonthrowing and idempotent; early commit preserve
 	assert.equal(h.deliveries.length, 1);
 });
 
+test("a flush submits one held Result, so none waits in the host queue that Escape clears", async () => {
+	let idle = false;
+	const h = makeWatcher({ canDeliver: () => idle });
+	for (const run of [h.startManual(), h.startManual(), h.startManual()]) run.settle();
+	await flush();
+	idle = true;
+	h.watcher.flush();
+	assert.equal(h.deliveries.length, 1);
+	assert.equal(h.watcher.offer().length, 2, "the rest stay eligible for the next boundary");
+});
+
+test("a submission that fails does not hold back the next Result", async () => {
+	let idle = false;
+	let sends = 0;
+	const h = makeWatcher({ canDeliver: () => idle, deliver: () => { if (++sends === 1) throw new Error("sender failed"); } });
+	for (const run of [h.startManual(), h.startManual()]) run.settle();
+	await flush();
+	idle = true;
+	h.watcher.flush();
+	assert.equal(sends, 2);
+});
+
 test("held completions may be claimed; release restores eligibility without cancelling execution", async () => {
 	let idle = false;
 	const h = makeWatcher({ canDeliver: () => idle });
