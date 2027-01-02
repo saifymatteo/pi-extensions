@@ -47,7 +47,7 @@ An explicit request to resubmit a retained outcome whose insertion is unconfirme
 An explicit message from the Orchestrator into one running Worker, read after its current turn, that redirects the work without ending the Run. The Orchestrator supervises by pulling a one-line Status per Run, never the Worker's transcript. Distinct from Cancel.
 
 ### Cancel
-The explicit stop of one accepted Run, including a Queued run, producing a cancelled Terminal outcome. Distinct from stopping the entire session and suppressing result pushes.
+The explicit stop of one accepted Run by the Orchestrator or the user, including a Queued run, producing a cancelled Terminal outcome. Distinct from stopping the entire session and suppressing result pushes.
 
 ### Sub-session (persistent subagent session)
 The persistent pi session each delegate dispatch writes for its subagent (ADR-0011). File-per-run, stored in the parent's session directory, named `orch: <agent> — <task>`, and linked to the parent session via pi's session-format v3 `parentSession` header (written by the parent's RPC `new_session {parentSession}` before the task prompt). The delegate result ends with the session path; `delegate({action: "sessions"})` lists all of them from disk. Config: `childSessions` (default `true`).
@@ -74,7 +74,7 @@ The state in which the extension detects it is running inside a Worker's child `
 An agent definition in markdown discovered from the project tree — in `.pi/agents/` or `.agents/agents/` directories, walking up from the working directory to the git root — rather than shipped with the extension or installed globally. On a name collision, a Project agent wins over a user-level agent, which wins over a builtin.
 
 ### Turn budget
-The maximum number of assistant turns a subagent may spend on a delegation before the orchestrator intervenes. Enforced in two stages: Soft grace at the budget, Hard kill after a grace margin (see ADR-0006).
+The maximum number of assistant turns a subagent may spend on a delegation before the orchestrator intervenes. Enforced in three stages: Soft grace at the budget, then the Tool block, then the Hard kill (see ADR-0006 and ADR-0024).
 
 ### Soft grace
 The warning stage of the Turn budget: when a Worker reaches the budget, it is told to wrap up and finish rather than being cut off immediately.
@@ -85,8 +85,11 @@ A notice to the Orchestrator at 80% of an async Worker's Turn budget, with the W
 ### Extend
 Raising a running Worker's Turn budget in answer to a Budget checkpoint, up to 3× the base budget. Distinct from Resume, which continues a Worker that has already finished.
 
+### Tool block
+The stage of the Turn budget after Soft grace: every tool call of the Worker fails, so that it writes its report (see ADR-0024).
+
 ### Hard kill
-The abort stage of the Turn budget: once the grace margin past the budget is spent, the Worker is terminated and the run is reported as failed with a turn-budget-exhausted reason, plus whatever output it produced so far.
+The abort stage of the Turn budget: a Worker that goes on even after the Tool block is terminated. The run is reported as failed with a turn-budget-exhausted reason, plus the output so far.
 
 ### Thinking level
 The reasoning effort a Worker runs with, from `off` to `max`. Independent of the Model: an explicit level applies even to a pinned-model Worker, while the Orchestrator's own live session level is only inherited by Workers without a pinned model. A Builtin defers to user configuration; a user-owned agent's own declaration is authoritative.

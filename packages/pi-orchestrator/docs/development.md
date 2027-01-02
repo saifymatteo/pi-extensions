@@ -39,7 +39,7 @@ While engaged, the orchestrator parent runs on these layers:
 | Reduction | `setActiveTools` keeps only the effective keep-list (baseline plus per-tool overrides), re-applied every turn to catch late-registered tools |
 | Gate | `tool_call` blocks anything not on the effective keep-list and nudges the model to delegate |
 | Delegate tool | spawns `pi --mode rpc` children with `PI_ORCHESTRATOR_CHILD=1`; persistent sub-sessions by default (file-per-run in the parent's session dir, linked via `new_session {parentSession}`) |
-| Turn budget | soft-grace steer at the budget, hard kill at budget + 5 turns |
+| Turn budget | soft-grace steer at the budget, every tool blocked at budget + 5 turns, hard kill at budget + 10 ([ADR-0024](adr/0024-keep-workers-on-escape.md)) |
 | Stall watchdog | hard-kills a child silent for `stallTimeoutMs` (default 10 min); any output resets it |
 | Child mode | children self-disable this extension; a parent-PID heartbeat watchdog exits them if pi dies |
 | Child tool gate | children block tools matching `childBlockedTools` / per-agent `blockTools` at spawn (`--exclude-tools`, pi ≥ 1.0.4 patterns) plus a child-side gate backstop |

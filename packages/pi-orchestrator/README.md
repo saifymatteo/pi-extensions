@@ -44,6 +44,7 @@ Child tool policy applies to every delegated spawn in either mode. Workers do no
 
 - `/orchestrator` toggles engagement and persists it in the [selected configuration file](docs/configuration.md#configuration-locations); startup notifies when disengaged.
 - `/orchestrator settings` edits every on/off and numeric setting in the selected config file; lists and maps stay in JSON.
+- `/orchestrator stop <run>` stops one Worker, and `/orchestrator stop all` stops all. The orchestrator gets a cancelled Result for each.
 - `/orchestrator tools` opens the TUI's per-tool allowed/blocked editor. It saves individual overrides, never rewrites the baseline `keepTools`, and shows discovered extension groups read-only. Choosing the baseline result removes the override. Long lists truncate to terminal width (at most 6 names plus `+N more`).
 
 See [parent tool access](docs/configuration.md#engagement-and-parent-tool-access) for matching rules, overrides, and safety caveats.
@@ -65,7 +66,7 @@ User and project agents shadow builtins by name. [Define custom agents](docs/cus
 
 Every Worker report opens with `done`, `question` or `blocked`. To answer a `question` or unblock a `blocked`, the orchestrator passes the Result's `Subagent session:` path as `resume`; the same Worker continues with its context ([ADR-0022](docs/adr/0022-resume-instead-of-steer.md)). The user talks only to the orchestrator.
 
-Discovery/control actions are `list`, `sessions`, `cancel`, `retry-delivery`, and `extend`. Cancellation of one run returns or delivers a cancelled outcome; Escape and session teardown stop the fleet and suppress pushes into that interrupted session. Async delivery retains unconfirmed outcomes, with explicit retry rather than automatic blind retries. It does not promise restart recovery, disk durability, or exactly-once insertion.
+Discovery/control actions are `list`, `sessions`, `cancel`, `retry-delivery`, and `extend`. Cancellation of one run returns or delivers a cancelled outcome. Escape ends the orchestrator's turn and stops only a blocking call; async Workers go on and report. Ending the session stops the fleet. Async delivery retains unconfirmed outcomes, with explicit retry rather than automatic blind retries. It does not promise restart recovery, disk durability, or exactly-once insertion.
 
 **Extension integration (Pi 1.3.0):** other extensions in the same parent session can tap into our agent-result mechanism through the `async-work:providers:v1` event-bus protocol. Emit a discovery request to obtain the agent provider, then claim and collect results through its lease API. No specific consumer extension is required or added as a dependency. See [Event-bus integration](docs/usage.md#event-bus-integration-pi-130) for the protocol and an example.
 

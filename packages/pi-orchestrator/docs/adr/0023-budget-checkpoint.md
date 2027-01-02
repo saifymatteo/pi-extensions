@@ -1,5 +1,7 @@
 # Budget checkpoint: let the orchestrator extend a running Worker
 
+> Changed by [ADR-0024](0024-keep-workers-on-escape.md): tools are blocked at budget + 5, and the hard kill comes at budget + 10.
+
 Status: experiment. Review `extend` use in the session logs about two weeks after release; remove the feature if the orchestrator does not use it, as `steer` was removed in ADR-0022.
 
 In one long session (22 Worker runs on multi-step TDD tickets), 14 runs reached the default 50-turn budget and got the ADR-0006 wrap-up steer. None was hard-killed, but 6 came back `blocked` partway through a step, sometimes with a failing test left uncommitted. The orchestrator then resumed the Worker or started a fresh one that had to read everything again. The budget fired on a fixed count, while the orchestrator, which knew the size of the ticket, learned about it only from the Result.

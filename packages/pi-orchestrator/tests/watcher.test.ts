@@ -242,9 +242,9 @@ test("cancel: kill handle registered AFTER cancel still fires (pre-spawn race)",
 	await h.finishAll();
 });
 
-// ── AbortAll (ESC: full stop, no deliveries) ────────────────────────────────
+// ── AbortAll (session teardown: full stop, no deliveries) ────────────────────────────────
 
-test("abortAll: kills every live run and settles deliver NOTHING (user aborted)", async () => {
+test("abortAll: kills every live run and settles deliver NOTHING (session teardown)", async () => {
 	const h = makeWatcher();
 	const a = h.startManual({ runId: 1, agent: "scout" });
 	const b = h.startManual({ runId: 2, agent: "worker" });
@@ -496,6 +496,37 @@ test("lease commit/release are nonthrowing and idempotent; early commit preserve
 	assert.equal(h.deliveries.length, 0);
 	idle = true; h.watcher.flush(); h.watcher.flush();
 	assert.equal(h.deliveries.length, 1);
+});
+
+test("a flush submits one held Result, so none waits in the host queue that Escape clears", async () => {
+	let idle = false;
+	const h = makeWatcher({ canDeliver: () => idle });
+	for (const run of [h.startManual(), h.startManual(), h.startManual()]) run.settle();
+	await flush();
+	idle = true;
+	h.watcher.flush();
+	assert.equal(h.deliveries.length, 1);
+	assert.equal(h.watcher.offer().length, 2, "the rest stay eligible for the next boundary");
+});
+
+test("a submission that fails does not hold back the next Result", async () => {
+	let idle = false;
+	let sends = 0;
+	const h = makeWatcher({ canDeliver: () => idle, deliver: () => { if (++sends === 1) throw new Error("sender failed"); } });
+	for (const run of [h.startManual(), h.startManual()]) run.settle();
+	await flush();
+	idle = true;
+	h.watcher.flush();
+	assert.equal(sends, 2);
+});
+
+test("the first reason of a cancel stays", async () => {
+	const h = makeWatcher();
+	const run = h.startManual();
+	h.watcher.cancel(run.runId, "Stopped by the user.");
+	h.watcher.cancel(run.runId);
+	run.settle(); await flush();
+	assert.equal(h.deliveries[0].result.errorMessage, "Stopped by the user.");
 });
 
 test("held completions may be claimed; release restores eligibility without cancelling execution", async () => {

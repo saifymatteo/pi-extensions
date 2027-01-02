@@ -14,6 +14,7 @@ const audit = {
 	parentPrompt: parentFile ? fs.readFileSync(parentFile, "utf8") : undefined,
 	child: process.env.PI_ORCHESTRATOR_CHILD,
 	blocked: process.env.PI_ORCHESTRATOR_BLOCKED_TOOLS,
+	toolBlockFile: process.env.PI_ORCHESTRATOR_TOOL_BLOCK_FILE,
 };
 const save = () => fs.writeFileSync(auditFile, JSON.stringify(audit));
 const emit = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
@@ -68,7 +69,14 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
 		emit({ type: "response", id: command.id, success: true });
 	} else if (command.type === "steer") {
 		emit({ type: "response", id: command.id, success: true });
-		if (scenario === "budget") for (let i = 0; i < 5; i++) turn();
+		if (scenario === "late-report") {
+			for (let i = 0; i < 9; i++) turn();
+			const report = assistant("late report");
+			emit({ type: "message_end", message: report });
+			emit({ type: "turn_end", message: report });
+			emit({ type: "agent_settled" });
+		}
+		if (scenario === "budget") for (let i = 0; i < 10; i++) turn();
 		if (scenario === "long") {
 			clearInterval(longTimer);
 			audit.turnsAtSteer = longTurns;
@@ -98,7 +106,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
 			return;
 		}
 		turn();
-		if (scenario === "budget") return; // More turns only after the soft-grace steer.
+		if (scenario === "budget" || scenario === "late-report") return; // More turns only after the soft-grace steer.
 		emit({ type: "agent_settled" });
 	}
 });

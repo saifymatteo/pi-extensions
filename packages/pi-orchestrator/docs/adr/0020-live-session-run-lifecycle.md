@@ -1,5 +1,7 @@
 # One live-session owner for run admission, execution, and delivery
 
+> Changed by [ADR-0024](0024-keep-workers-on-escape.md): Escape: async runs go on.
+
 Accepted design; implementation and test verification are tracked separately. Async acceptance is a promise of responsibility, but splitting lifetime across a watcher, runner, and widget registry can leave an accepted run without an outcome or silently lose an outcome at the host delivery boundary. We choose one authoritative owner per live parent session for all dispatch modes, with bounded admission and explicit delivery confirmation; this refines [ADR-0014](0014-async-default-delegation.md), not its async-default product decision.
 
 ## Ownership and admission

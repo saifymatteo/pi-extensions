@@ -1,5 +1,7 @@
 # Two-stage turn budget for subagents
 
+> Changed by [ADR-0024](0024-keep-workers-on-escape.md): the stages past the budget: tools are blocked at budget + 5, and the hard kill comes at budget + 10.
+
 Subagents (children run `pi --mode rpc --no-session`) can idle or spiral indefinitely, burning tokens with no user watching. We decided to give subagents a turn budget (default 50, configurable via orchestrator.json `maxTurns`, overridable per agent in frontmatter) enforced in two stages: at the budget the agent receives a soft-grace wrap-up instruction telling it to finish; at budget + 5 turns it is hard-killed and the run is reported as failed with a "turn budget exhausted" reason plus any output produced so far. A single-stage hard kill was rejected because it discards legitimate near-done work; the soft grace lets an agent that is almost finished land the result.
 
 ## Considered options

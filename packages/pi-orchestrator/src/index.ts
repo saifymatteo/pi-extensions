@@ -36,7 +36,7 @@ import {
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { DEFAULT_CONFIG, ORCHESTRATOR_SETTINGS_FIELDS } from "./config-schema.ts";
-import { abortActiveRuns, clearFleetWidget, fleetTasksSnapshot, hasRunningTasks, idleFleetWidgetLines, registerDelegateTool, type DelegateDeps } from "./delegate.ts";
+import { abortActiveRuns, clearFleetWidget, fleetTasksSnapshot, hasRunningTasks, idleFleetWidgetLines, liveRuns, registerDelegateTool, stopRuns, type DelegateDeps } from "./delegate.ts";
 import { createFleetPanel, renderFleetPanel } from "./fleet-panel.ts";
 import { buildPolicy } from "./policy.ts";
 import { truncateToWidth } from "./width.ts";
@@ -74,8 +74,18 @@ export function parseBlockedToolsEnv(value: string): string[] {
  * also enforces matchers whose tools the parent's registry could not see,
  * with a visible reason.
  * Fail-soft: with an absent/empty env var no handler is installed at all.
+ *
+ * A second handler blocks every tool once the parent creates the file named in
+ * PI_ORCHESTRATOR_TOOL_BLOCK_FILE: the turn budget is used up (ADR-0024).
  */
 export function installChildToolGate(pi: any): void {
+	const toolBlockFile = process.env.PI_ORCHESTRATOR_TOOL_BLOCK_FILE;
+	if (toolBlockFile) {
+		pi.on("tool_call", async () => {
+			if (!fs.existsSync(toolBlockFile)) return;
+			return { block: true, reason: "Your turn budget is used up, so no tool works any more. Write your final report now." };
+		});
+	}
 	const matchers = parseBlockedToolsEnv(process.env.PI_ORCHESTRATOR_BLOCKED_TOOLS ?? "");
 	if (matchers.length === 0) return;
 
@@ -565,11 +575,22 @@ ${policyCache.get()}` };
 	const orchestratorSubcommands = [
 		{ value: "tools", label: "tools", description: "Edit the keep-list (checkbox UI)" },
 		{ value: "settings", label: "settings", description: "Edit orchestrator.jsonc" },
+		{ value: "stop all", label: "stop all", description: "Stop all subagents" },
 	];
+	/** `/orchestrator stop <run>|all`. Gives the text for the user. */
+	function stopCommand(target: string): string {
+		if (target !== "all" && !/^[1-9]\d*$/.test(target)) return "Usage: /orchestrator stop <run>|all";
+		const stopped = stopRuns(target === "all" ? "all" : Number(target));
+		if (stopped.length > 0) return `Stopped run ${stopped.join(", ")}.`;
+		return target === "all" ? "No subagents are running." : `Run ${target} is not running.`;
+	}
 	pi.registerCommand("orchestrator", {
-		description: "Toggle orchestrator mode (persisted to orchestrator.jsonc); /orchestrator tools|settings",
+		description: "Toggle orchestrator mode (persisted to orchestrator.jsonc); /orchestrator tools|settings|stop",
 		getArgumentCompletions: (prefix: string) => {
-			const items = orchestratorSubcommands.filter((item) => item.value.startsWith(prefix));
+			const runs = liveRuns().map(({ runId, agent, task }) => ({
+				value: `stop ${runId}`, label: `stop ${runId}`, description: `${agent}: ${task.replace(/\s+/g, " ").slice(0, 60)}`,
+			}));
+			const items = [...orchestratorSubcommands, ...runs].filter((item) => item.value.startsWith(prefix));
 			return items.length > 0 ? items : null;
 		},
 		handler: async (args: string, ctx: any) => {
@@ -577,8 +598,14 @@ ${policyCache.get()}` };
 			const sub = args.trim();
 			if (sub === "settings") return openOrchestratorSettings(ctx);
 			if (sub === "tools") return openToolEditor(ctx);
+			const [first, target = ""] = sub.split(/\s+/);
+			if (first === "stop") {
+				const text = stopCommand(target);
+				ctx?.ui?.notify(text, text.startsWith("Usage:") ? "warning" : "info");
+				return;
+			}
 			if (sub) {
-				ctx?.ui?.notify("Usage: /orchestrator [tools|settings] (no argument toggles orchestrator mode)", "warning");
+				ctx?.ui?.notify("Usage: /orchestrator [tools|settings|stop <run>|all] (no argument toggles orchestrator mode)", "warning");
 				return;
 			}
 			setEngaged(!engaged, ctx);

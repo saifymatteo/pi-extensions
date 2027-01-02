@@ -163,7 +163,7 @@
     },
     "maxTurns": {
       "type": "integer",
-      "description": "Default subagent turn budget; per-agent frontmatter maxTurns overrides it. Soft grace asks the child to wrap up at the budget; hard kill at budget + 5 reports turn-budget-exhausted and preserves partial output. Must be a positive integer; invalid runtime values fall back to the default without coercion.",
+      "description": "Default subagent turn budget; per-agent frontmatter maxTurns overrides it. Soft grace asks the child to wrap up at the budget; tools are blocked at budget + 5; hard kill at budget + 10 reports turn-budget-exhausted and preserves partial output. Must be a positive integer; invalid runtime values fall back to the default without coercion.",
       "minimum": 1,
       "default": 50,
       "examples": [

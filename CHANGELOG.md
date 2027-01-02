@@ -4,6 +4,14 @@ Release notes are recorded from 0.1.3 onward.
 
 ## [Unreleased]
 
+### Added
+
+- pi-orchestrator: `/orchestrator stop <run>|all` stops subagents.
+
+### Changed
+
+- pi-orchestrator: Escape no longer stops async subagents, only a blocking call or a chain. Past the turn budget, a subagent loses its tools before it is killed, so it can still report.
+
 ## [0.1.49] - 2026-12-31
 
 ### Changed

@@ -165,7 +165,7 @@ test("agent names longer than 12 chars are truncated, never padded", () => {
 // Captures the tool definition pi would register, then drives renderResult
 // directly with a passthrough theme (fg/bold return the text unchanged).
 
-import { registerDelegateTool } from "../src/delegate.ts";
+import { liveRuns, registerDelegateTool, stopRuns } from "../src/delegate.ts";
 
 const delegateTool: any = (() => {
 	let captured: any;
@@ -1794,7 +1794,7 @@ test("late busy completion after pre-settle flushes once when the host becomes i
 	assert.deepEqual(liveStates(), []);
 });
 
-test("shared wait timeout release does not kill workers or shield them from parent Escape", async () => {
+test("parent Escape keeps async workers: a lease still resolves and nothing is lost", async () => {
 	const h = dispatchHarness();
 	const accepted = await h.execute({ agent: "scout", task: "timeout" });
 	const ids = accepted.details.accepted.map((run: any) => run.runId);
@@ -1803,12 +1803,69 @@ test("shared wait timeout release does not kill workers or shield them from pare
 	lease.release(); lease.release(); lease.commit();
 	assert.equal(h.calls[0].killCount, 0);
 	const reclaimed = h.discover().claim(ids, "again");
-	const rejected = assert.rejects(reclaimed.result, /stale session/);
 	await h.emit("agent_end", { messages: [{ role: "assistant", stopReason: "aborted" }] });
-	assert.equal(h.calls[0].killCount, 1);
-	h.resolveRun(); await rejected; await releasedResult;
+	assert.equal(h.calls[0].killCount, 0);
+	h.resolveRun();
+	assert.equal((await reclaimed.result).length, 1);
+	await releasedResult;
 	reclaimed.commit(); reclaimed.release();
 	assert.equal(h.sendCalls.length, 0);
+});
+
+test("a Result held during a manual compaction is delivered when the host is idle again", { timeout: 3000 }, async () => {
+	for (const event of ["session_compact", "session_compact_failed"]) {
+		const h = dispatchHarness();
+		await h.execute({ agent: "scout", task: "work" });
+		let idle = false;
+		h.ctx.isIdle = () => idle;
+		await h.emit("agent_settled");
+		h.resolveRun();
+		await h.drain();
+		await h.emit(event, { reason: "manual" });
+		await h.drain();
+		assert.equal(h.sendCalls.length, 0, "the host still compacts");
+		idle = true;
+		for (let i = 0; i < 50 && !h.sendCalls.length; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+		assert.equal(h.sendCalls.length, 1);
+	}
+});
+
+test("parent Escape: an async result is still delivered", async () => {
+	const h = dispatchHarness();
+	await h.execute({ agent: "scout", task: "long work" });
+	await h.emit("agent_end", { messages: [{ role: "assistant", stopReason: "aborted" }] });
+	h.resolveRun();
+	await h.drain(); await h.drain();
+	assert.equal(h.sendCalls.length, 1);
+});
+
+test("parent Escape in a blocking call stops its own runs and leaves async ones", async () => {
+	const h = dispatchHarness();
+	await h.execute({ agent: "scout", task: "async work" });
+	const controller = new AbortController();
+	const blocking = h.execute({ agent: "worker", task: "blocking work", async: false }, controller.signal);
+	controller.abort();
+	assert.deepEqual(h.calls.map((c) => c.killCount), [0, 1]);
+	h.resolveRun(); h.resolveRun();
+	assert.equal((await blocking).isError, true);
+	await h.drain(); await h.drain();
+	assert.equal(h.sendCalls.length, 1);
+});
+
+test("stopRuns: the user stops one run or all, and each Result says who did it", async () => {
+	const h = dispatchHarness();
+	const ids: number[] = [];
+	for (const task of ["one", "two", "three"]) ids.push((await h.execute({ agent: "scout", task })).details.accepted[0].runId);
+	assert.deepEqual(liveRuns().map((run) => run.runId), ids);
+	assert.deepEqual(stopRuns(ids[1]), [ids[1]]);
+	assert.deepEqual(h.calls.map((c) => c.killCount), [0, 1, 0]);
+	assert.deepEqual(stopRuns(99999), []);
+	h.resolveRun(); h.resolveRun();
+	await h.drain(); await h.drain();
+	assert.deepEqual(stopRuns("all"), [ids[2]]);
+	h.resolveRun();
+	await h.drain(); await h.drain();
+	assert.equal(h.sendCalls.filter((c) => /Stopped by the user/.test(JSON.stringify(c.msg))).length, 2);
 });
 
 for (const event of ["session_start", "session_shutdown"]) {

@@ -80,13 +80,19 @@ export interface RunWatcher {
 	startMany(inputs: RunWatcherStartInput[]): RunHandle[];
 	entries(): Array<AcceptedRun & { elapsedMs: number; deliveryError?: string; verdict?: Verdict }>;
 	snapshot(): RunningTask[];
-	cancel(runId: number): { ok: true } | { ok: false; error: string };
+	/** `reason` is what the Result says; the default names the orchestrator. */
+	cancel(runId: number, reason?: string): { ok: true } | { ok: false; error: string };
 	/** Raise a running run's turn budget (ADR-0023). */
 	extend(runId: number, turns: number): ExtendOutcome;
+	/** Stop these runs without a push: the blocking call that owns them was interrupted. */
+	abort(runIds: readonly number[]): void;
 	abortAll(): void;
 	confirmDeliveries(deliveryIds: ReadonlySet<string>): void;
 	retryDelivery(runId: number): { ok: true } | { ok: false; error: string };
 }
+
+export const CANCELLED_BY_ORCHESTRATOR = "Cancelled by orchestrator.";
+export const STOPPED_BY_USER = "Stopped by the user.";
 
 const emptyProgress = (): RunProgress => ({ turns: 0, toolTurns: 0, contextTokens: 0, inputTokens: 0, outputTokens: 0 });
 
@@ -110,6 +116,7 @@ export function createRunWatcher(deps: RunWatcherDeps): RunWatcher {
 		extend?: (turns: number) => ExtendOutcome;
 		killIssued: boolean;
 		cancelled: boolean;
+		cancelReason?: string;
 		aborted: boolean;
 		started: boolean;
 		settled: boolean;
@@ -165,7 +172,11 @@ export function createRunWatcher(deps: RunWatcherDeps): RunWatcher {
 	function flush() {
 		try { if (deps.canDeliver && !deps.canDeliver()) return; }
 		catch { return; /* unavailable host context: retain outcomes */ }
-		for (const record of records.values()) if (eligible(record)) submit(record);
+		// One at a time: it starts a turn, and the next boundary takes the others.
+		// Those submitted during that turn would wait in the host's follow-up
+		// queue, which Escape clears.
+		const next = [...records.values()].find(eligible);
+		if (next) submit(next);
 	}
 	function submit(record: Record) {
 		if (record.aborted || !record.outcome || record.claim) return;
@@ -178,6 +189,7 @@ export function createRunWatcher(deps: RunWatcherDeps): RunWatcher {
 			record.state = "delivery-failed";
 			record.deliveryError = error instanceof Error ? error.message : String(error);
 			publish();
+			flush(); // No turn started, so no boundary comes for the others.
 		};
 		try {
 			const returned = deps.deliver(delivery(record));
@@ -192,7 +204,7 @@ export function createRunWatcher(deps: RunWatcherDeps): RunWatcher {
 		if (record.started) active--;
 		if (record.cancelled || record.aborted) result = {
 			...result, completedNormally: false, stopReason: "aborted",
-			errorMessage: record.cancelled ? "Cancelled by orchestrator." : "Parent session aborted.",
+			errorMessage: record.cancelled ? record.cancelReason ?? CANCELLED_BY_ORCHESTRATOR : "Parent session aborted.",
 		};
 		record.outcome = result;
 		if (record.aborted || record.input.pushResult === false) records.delete(record.input.runId);
@@ -237,6 +249,21 @@ export function createRunWatcher(deps: RunWatcherDeps): RunWatcher {
 			}
 		} finally { draining = false; }
 		publish();
+	}
+	function abortRecords(stopped: Record[]) {
+		aborting = true;
+		// Mark every entry first: cancellation callbacks cannot deliver a sibling.
+		for (const record of stopped) record.aborted = true;
+		try {
+			for (const record of stopped) {
+				if (record.settled) { records.delete(record.input.runId); continue; }
+				record.controller.abort();
+				kill(record);
+				if (!record.started) finish(record, failedResult(record.input, "Session aborted before launch."));
+			}
+		} finally { aborting = false; }
+		// Other calls may still have queued runs.
+		drain();
 	}
 	function startMany(inputs: RunWatcherStartInput[]): RunHandle[] {
 		// Apply current limits to existing FIFO work before considering new work.
@@ -331,9 +358,10 @@ export function createRunWatcher(deps: RunWatcherDeps): RunWatcher {
 			id: r.input.widgetKey, agent: r.input.agent, task: r.input.task, mode: r.input.mode,
 			state: r.state, ...r.progress, verdict: (r.outcome ? resultVerdict(r.outcome) : undefined),
 		})),
-		cancel(runId) {
+		cancel(runId, reason) {
 			const record = records.get(runId);
 			if (!record || record.settled) return { ok: false, error: `No live run with id ${runId}. Finished runs cannot be cancelled.` };
+			if (!record.cancelled) record.cancelReason = reason;
 			record.cancelled = true;
 			record.controller.abort();
 			kill(record);
@@ -353,22 +381,8 @@ export function createRunWatcher(deps: RunWatcherDeps): RunWatcher {
 			try { return record.extend(turns); }
 			catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) }; }
 		},
-		abortAll() {
-			aborting = true;
-			const current = [...records.values()];
-			// Mark every entry first: cancellation callbacks cannot deliver a sibling.
-			for (const record of current) record.aborted = true;
-			queue.length = 0;
-			try {
-				for (const record of current) {
-					if (record.settled) { records.delete(record.input.runId); continue; }
-					record.controller.abort();
-					kill(record);
-					if (!record.started) finish(record, failedResult(record.input, "Session aborted before launch."));
-				}
-			} finally { aborting = false; }
-			publish();
-		},
+		abort(runIds) { abortRecords(runIds.flatMap((id) => records.get(id) ?? [])); },
+		abortAll() { abortRecords([...records.values()]); },
 		confirmDeliveries(ids) {
 			for (const [id, record] of records) {
 				if (record.settled && ids.has(record.deliveryId)) records.delete(id);

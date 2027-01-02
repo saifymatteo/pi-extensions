@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `/orchestrator stop <run>` stops one subagent, and `/orchestrator stop all` stops all. The orchestrator gets a cancelled Result for each.
+
+### Changed
+
+- Escape no longer stops async subagents: they go on and report. It still stops a blocking call or a chain. Use `/orchestrator stop all` to stop the rest.
+- A subagent that goes on past its turn budget has its tools blocked after 5 turns, so that it can still write its report. The hard kill now comes after 10 turns instead of 5.
+
+### Fixed
+
+- Several finished subagents no longer lose Results when Escape is pressed while they wait for delivery.
+- A Result that arrives during `/compact` is delivered after it, not only after your next message.
+- A resumed subagent learns that it has a new turn budget. Before, it could still follow the earlier message to stop.
+
 ## [0.17.0] - 2026-12-21
 
 ### Added

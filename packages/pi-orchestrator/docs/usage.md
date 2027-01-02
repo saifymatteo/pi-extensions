@@ -62,7 +62,7 @@ Every Worker, custom agents included, is told to open its final message with one
 Experimental ([ADR-0023](adr/0023-budget-checkpoint.md)). When an async Worker reaches 80% of its turn budget (turn 40 of 50 by default), the orchestrator gets a notice. The notice names the run, the turns used, the elapsed time, the last 5 tool calls with their arguments, and the end of the Worker's latest text. The transcript shows it as one line, `⏳ Run 4 nearing budget (40/50)`; click or ctrl+o expands it.
 
 - The Worker keeps running. If the orchestrator does nothing, the Worker wraps up at the budget as before.
-- `{action: "extend", runId, turns}` raises the budget. A new notice comes at 80% of the new budget. The total stops at 3× the base budget; the hard kill stays 5 turns past the current budget.
+- `{action: "extend", runId, turns}` raises the budget. A new notice comes at 80% of the new budget. The total stops at 3× the base budget; tools are blocked 5 turns past the current budget, and the hard kill comes 10 turns past it.
 - `extend` after the wrap-up message or on a finished run is refused; resume the Worker instead.
 - Blocking runs and chains get no notice. Set `budgetCheckpoint: false` to turn notices off.
 
@@ -133,7 +133,7 @@ Discovery carries `{sessionFile?: string, add(provider)}`; the file must match t
 
 Commit and release are synchronous, idempotent, and nonthrowing. An early commit while execution is unfinished is a no-op. Stale-session handoff is rejected; repeated or stale cleanup cannot replay consumed results. Manual `retry-delivery` cannot override lease ownership.
 
-**Escape still cancels the fleet, including claimed agents**, as does session teardown. A lease is not a keep-alive exemption.
+Escape leaves claimed agents running. Session teardown cancels them: a lease is not a keep-alive exemption.
 
 ### Handoff and fallback
 
@@ -155,7 +155,9 @@ Confirmation proves transcript insertion, **not model consumption or disk durabi
 
 Per-run cancellation produces a cancelled outcome, whether the run is queued, starting, or running. Cancelling queued work never spawns a Worker.
 
-Escape and session teardown instead stop all accepted work, including queued runs, and suppress result pushes into the interrupted or departed session. Late callbacks cannot attach old-session work to a new parent session. A crashed parent's children self-terminate within about 5 seconds via the parent-PID heartbeat, provided pi-orchestrator is loaded in them; see [child extension control](configuration.md#child-extension-control).
+Escape ends the orchestrator's turn. It stops the runs of a blocking call or chain, and async runs go on and deliver their Results ([ADR-0024](adr/0024-keep-workers-on-escape.md)). To stop those, run `/orchestrator stop <run>` or `/orchestrator stop all`; each delivers a cancelled Result.
+
+Session teardown stops all accepted work, including queued runs, and suppresses result pushes into the departed session. Late callbacks cannot attach old-session work to a new parent session. A crashed parent's children self-terminate within about 5 seconds via the parent-PID heartbeat, provided pi-orchestrator is loaded in them; see [child extension control](configuration.md#child-extension-control).
 
 Native RPC sub-sessions, [turn budgets and stall recovery](configuration.md#turn-budgets-and-stall-recovery), and partial outputs are preserved. A queued run has no child transcript yet; a child killed before its first message may leave no session file.
 

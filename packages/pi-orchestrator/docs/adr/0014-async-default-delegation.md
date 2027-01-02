@@ -1,5 +1,7 @@
 # Async-default delegation — dispatch returns after acceptance, results are pushed
 
+> Changed by [ADR-0024](0024-keep-workers-on-escape.md): Escape: async runs go on.
+
 The `delegate` tool blocks the parent orchestrator for the entire subagent run. During that time the conversation is dead air: pi delivers user steering only after the current assistant turn finishes its tool calls, so a ten-minute worker silences the session for ten minutes, and the orchestrator can neither respond nor re-dispatch. Herdsman solves this by construction — its `delegate` returns "after the task has been atomically recorded", the owner "remains available for other useful work and, for a lead Pi session, continued user interaction", and agent results "resume the session automatically". We adopt that model: dispatch is asynchronous by default, with blocking preserved as an explicit choice.
 
 ## Later refinement: live-session ownership (ADR-0020)
